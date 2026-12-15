@@ -54,4 +54,9 @@ class ClockTest {
         assertEquals(listOf(b), listOf(a.tick(5000), b).timers())
         assertNotEquals(a.id, b.id)
     }
+    @Test fun weekdayAlarmSkipsWeekend() {
+        val friday = java.time.ZonedDateTime.parse("2026-12-11T09:00:00+08:00")
+        val alarm = countdown("上班", 1, 0, 0).copy(hourMinute = 480, days = "12345")
+        assertEquals("2026-12-14T08:00+08:00", alarm.next(friday).toString())
+    }
 }

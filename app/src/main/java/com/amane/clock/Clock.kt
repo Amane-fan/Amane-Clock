@@ -1,6 +1,6 @@
 package com.amane.clock
 
-fun List<Task>.timers() = filter { !it.ringing }
+fun List<Task>.timers() = filter { !it.ringing && it.hourMinute == null }
 
 fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume" to "继续",
     "plus" to "+1 分钟", "cancel" to "取消")
@@ -17,11 +17,25 @@ fun Task.output(volume: Int, headset: Boolean) = when {
 data class Task(val name: String, val duration: Long, val deadline: Long, val end: Long,
                 val ringing: Boolean = false,
                 val id: String = unique(), val token: String = unique(),
-                val triggered: Long = 0, val privateOnly: Boolean = false, val tone: String = "", val paused: Long? = null) {
-    fun snooze(now: Long, wall: Long) = copy(deadline = now + 300000, end = wall + 300000,
+                val triggered: Long = 0, val privateOnly: Boolean = false, val tone: String = "", val paused: Long? = null,
+                val hourMinute: Int? = null, val days: String = "", val enabled: Boolean = true,
+                val snoozed: Boolean = false) {
+    fun next(now: java.time.ZonedDateTime): java.time.ZonedDateTime {
+        val minutes = requireNotNull(hourMinute)
+        return (0L..7L).map { now.toLocalDate().plusDays(it)
+            .atTime(minutes / 60, minutes % 60).atZone(now.zone) }
+            .first { it > now && (days.isEmpty() || it.dayOfWeek.value.toString() in days) }
+    }
+
+    fun schedule(now: java.time.ZonedDateTime, elapsed: Long): Task {
+        val stamp = next(now).toInstant().toEpochMilli()
+        return copy(end = stamp, deadline = elapsed + stamp - now.toInstant().toEpochMilli(),
+            ringing = false, token = unique(), triggered = 0, snoozed = false)
+    }
+    fun snooze(now: Long, wall: Long) = copy(snoozed = true, deadline = now + 300000, end = wall + 300000,
         token = unique(), ringing = false, triggered = 0, duration = 300000)
     fun deliver(event: String, now: Long) =
-        if (paused == null && token == event && !ringing && now >= deadline) tick(now).copy(triggered = now) else null
+        if (enabled && paused == null && token == event && !ringing && now >= deadline) tick(now).copy(triggered = now) else null
     fun adjust(op: String, now: Long, wall: Long): Task {
         val extra = if (op == "plus") 60000L else 0L
         val remaining = left(now) + extra

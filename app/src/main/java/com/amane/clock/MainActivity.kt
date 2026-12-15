@@ -107,7 +107,7 @@ fun Home(model: ClockModel) {
                 }
                 Tone(model, now)
                 Button({ model.start() }, enabled = model.seconds > 0) { Text("开始计时") }
-            } else item { Text("暂无闹钟") }
+            } else item { Alarms(model, now) }
         }
     }
     val ringing = model.engine.tasks.filter { it.ringing }

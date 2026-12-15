@@ -105,17 +105,29 @@ class Engine : Application() {
     fun exact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
     fun save(t: Task) {
         db.records().put(Entry(t.id, json.toJson(t)))
-        if (!t.ringing && t.paused == null) {
+        if (t.enabled && !t.ringing && t.paused == null) {
             val event = action(t, "due")
-            val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+            val calendar = t.hourMinute != null && !t.snoozed
+            val type = if (calendar) AlarmManager.RTC_WAKEUP else AlarmManager.ELAPSED_REALTIME_WAKEUP
+            val at = if (calendar) t.end else t.deadline
             try {
-                if (exact()) alarms.setExactAndAllowWhileIdle(type, t.deadline, event)
-                else alarms.setAndAllowWhileIdle(type, t.deadline, event)
+                if (exact()) alarms.setExactAndAllowWhileIdle(type, at, event)
+                else alarms.setAndAllowWhileIdle(type, at, event)
             } catch (_: SecurityException) {
-                alarms.setAndAllowWhileIdle(type, t.deadline, event)
+                alarms.setAndAllowWhileIdle(type, at, event)
                 main.post { warning = "缺少精确闹钟权限，提醒可能延迟" }
             }
         }
+    }
+
+    fun replaceAlarm(old: Task?, updated: Task?) {
+        if (old != null) {
+            if (read().none { it.token == old.token }) return
+            alarms.cancel(action(old, "due"))
+            if (updated == null) db.records().remove(old.id)
+        }
+        if (updated != null) save(updated.schedule(java.time.ZonedDateTime.now(), SystemClock.elapsedRealtime()))
+        publish()
     }
 
     fun handle(command: String) {
@@ -129,7 +141,10 @@ class Engine : Application() {
         when (op) {
             "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
-            "stop" -> if (task.ringing) db.records().remove(id)
+            "stop" -> if (task.ringing) {
+                if (task.hourMinute == null) db.records().remove(id)
+                else replaceAlarm(task, task.copy(enabled = task.days.isNotEmpty()))
+            }
         }
         publish()
     }
