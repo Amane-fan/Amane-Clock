@@ -76,6 +76,35 @@ fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume
 
 enum class Output { VIBRATE, HEADSET, SPEAKER }
 
+enum class RouteCheck { WAIT, PLAY, FALLBACK }
+
+fun checkRoute(waitedMs: Long, volume: Int, ready: Boolean) = when {
+    volume == 0 -> RouteCheck.FALLBACK
+    ready -> RouteCheck.PLAY
+    waitedMs < 1000 -> RouteCheck.WAIT
+    else -> RouteCheck.FALLBACK
+}
+
+class ReminderVibration(private val task: Task, private val setVibrating: (Boolean) -> Unit) {
+    private var active = false
+
+    private fun update(required: Boolean) {
+        if (active == required) return
+        setVibrating(required)
+        active = required
+    }
+
+    private var keepVibrating = task.vibration
+    fun start() = update(keepVibrating)
+    fun unavailable() = update(true)
+    fun interrupted() {
+        keepVibrating = true
+        update(true)
+    }
+    fun playing() = update(keepVibrating)
+    fun close() = update(false)
+}
+
 // 有耳机时开始的试听，即使中途断开也不得自动转到扬声器。
 fun Task.previewTone(uri: String, headphonesConnected: Boolean) =
     copy(tone = uri, privateOnly = privateOnly || headphonesConnected)

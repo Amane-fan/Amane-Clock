@@ -113,7 +113,13 @@ class Sound(val engine: Engine, val task: Task) {
     private var closed = false
     private var focus: AudioFocusRequest? = null
     private var retry = false
-    private var buzzing = false
+    private val failureWarning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
+    private val vibration = ReminderVibration(task) { enabled ->
+        if (enabled) buzz() else {
+            vibrator.cancel()
+            if (!closed) report("播放已恢复，停止临时振动")
+        }
+    }
     private var target = -1
     private var audible = false
     private val noisy = object : BroadcastReceiver() {
@@ -132,7 +138,7 @@ class Sound(val engine: Engine, val task: Task) {
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
         if (Build.VERSION.SDK_INT >= 33) engine.registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED)
         else engine.registerReceiver(noisy, filter)
-        if (task.vibration) buzz()
+        vibration.start()
         manager.registerAudioDeviceCallback(devices, handler)
         choose()
         handler.post(object : Runnable {
@@ -154,16 +160,14 @@ class Sound(val engine: Engine, val task: Task) {
         }
     }
     private fun buzz() {
-        if (!buzzing) {
-            buzzing = true
-            report("请求振动：" + when {
-                volume() == 0 -> "媒体静音"
-                task.vibration -> "常规振动"
-                else -> "路由或播放不可用"
-            })
-            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0),
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-        }
+        report("请求振动：" + when {
+            volume() == 0 -> "媒体静音"
+            task.vibration -> "常规振动"
+            audible -> "有声播放意外中止"
+            else -> "路由或播放不可用"
+        })
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
     }
     private fun silence() {
         player?.release()
@@ -174,7 +178,7 @@ class Sound(val engine: Engine, val task: Task) {
     }
     private fun fallback() {
         silence()
-        buzz()
+        vibration.unavailable()
         if (task.once && task.ringing) {
             handler.postDelayed({
                 if (!closed && !audible) engine.submit { handle("timeout/${task.id}/${task.token}") }
@@ -226,20 +230,8 @@ class Sound(val engine: Engine, val task: Task) {
                         }
                     }, handler)
                     p.start()
-                    handler.postDelayed({
-                        if (player === p) {
-                            if (p.routedDevice?.id == target && volume() > 0 && p.isPlaying) {
-                                if (task.once) {
-                                    p.seekTo(0)
-                                    p.isLooping = false
-                                }
-                                p.setVolume(1f, 1f)
-                                engine.outputInfo = "已确认路由 · ${device.productName}"
-                                report("路由 ${device.productName}，已请求播放，听感未知", System.currentTimeMillis())
-                                audible = true
-                            } else failed()
-                        }
-                    }, 250)
+                    val started = SystemClock.elapsedRealtime()
+                    handler.postDelayed({ verifyRoute(p, device, started) }, 250)
                 }.onFailure { failed() }
             }
             p.prepareAsync()
@@ -247,11 +239,41 @@ class Sound(val engine: Engine, val task: Task) {
         }.onFailure { failed() }
     }
 
-    private fun failed() {
+    // 蓝牙输出可能晚于播放器启动。静音等待期间不请求焦点，也不把一次未就绪当作混音失败。
+    private fun verifyRoute(p: MediaPlayer, device: AudioDeviceInfo, started: Long) {
+        if (closed || player !== p || audible) return
+        val elapsed = SystemClock.elapsedRealtime() - started
+        runCatching {
+            val volume = volume()
+            val ready = p.routedDevice?.id == target && p.isPlaying
+            when (checkRoute(elapsed, volume, ready)) {
+                RouteCheck.WAIT -> handler.postDelayed({ verifyRoute(p, device, started) }, 75)
+                RouteCheck.FALLBACK -> {
+                    if (volume == 0) fallback() else failed("静音核验超时 ${elapsed} ms")
+                }
+                RouteCheck.PLAY -> {
+                    if (task.once) {
+                        p.seekTo(0)
+                        p.isLooping = false
+                    }
+                    p.setVolume(1f, 1f)
+                    audible = true
+                    engine.outputInfo = "已确认路由 · ${device.productName}"
+                    if (engine.warning == failureWarning) engine.warning = ""
+                    report("路由 ${device.productName}，核验 ${elapsed} ms，已请求播放，听感未知", System.currentTimeMillis())
+                    vibration.playing()
+                }
+            }
+        }.onFailure { failed("播放器核验异常") }
+    }
+
+    private fun failed(reason: String = "播放或路由失败") {
+        if (closed) return
         val audibleBeforeFailure = audible
+        if (audibleBeforeFailure && volume() > 0) vibration.interrupted()
         fallback()
-        report("播放或路由失败")
-        engine.warning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
+        report(reason)
+        engine.warning = failureWarning
         if (!retry) {
             retry = true
             if (audibleBeforeFailure && task.ringing && volume() > 0) {
@@ -272,6 +294,6 @@ class Sound(val engine: Engine, val task: Task) {
         engine.unregisterReceiver(noisy)
         handler.removeCallbacksAndMessages(null)
         silence()
-        if (buzzing) vibrator.cancel()
+        vibration.close()
     }
 }

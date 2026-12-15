@@ -163,4 +163,46 @@ class ClockTest {
         assertEquals(900L, log.toPlayback)
         assertNull(RingRecord("旧记录", 0, 10).deliveryDelay)
     }
+    @Test fun recoveredHeadphonesStopOnlyTemporaryVibration() {
+        var vibrating = false
+        val alert = countdown("午休", 70000, 0, 0).tick(70000)
+        val output = ReminderVibration(alert) { vibrating = it }
+        output.unavailable()
+        assertTrue(vibrating)
+        output.playing()
+        assertFalse(vibrating)
+        output.unavailable()
+        assertTrue(vibrating)
+        output.close()
+        assertFalse(vibrating)
+    }
+    @Test fun explicitVibrationAndPlaybackInterruptionStayProtected() {
+        val timer = countdown("午休", 70000, 0, 0).tick(70000)
+        var vibrating = false
+        val requested = ReminderVibration(timer.copy(vibration = true)) { vibrating = it }
+        requested.start()
+        assertTrue(vibrating)
+        requested.playing()
+        assertTrue(vibrating)
+        requested.close()
+        assertFalse(vibrating)
+        val interrupted = ReminderVibration(timer) { vibrating = it }
+        interrupted.playing()
+        interrupted.interrupted()
+        interrupted.playing()
+        assertTrue(vibrating)
+        interrupted.close()
+        assertFalse(vibrating)
+    }
+    @Test fun slowBluetoothRouteWaitsSilentlyButHasABoundedFallback() {
+        val task = countdown("午休", 70000, 0, 0).tick(70000)
+        var vibrating = false
+        val output = ReminderVibration(task) { vibrating = it }
+        assertEquals(RouteCheck.WAIT, checkRoute(250, 5, false))
+        assertEquals(RouteCheck.PLAY, checkRoute(750, 5, true))
+        output.playing()
+        assertFalse(vibrating)
+        assertEquals(RouteCheck.FALLBACK, checkRoute(1000, 5, false))
+        assertEquals(RouteCheck.FALLBACK, checkRoute(250, 0, true))
+    }
 }

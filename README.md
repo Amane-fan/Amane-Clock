@@ -1,4 +1,4 @@
-# 天音时钟 · Amane Clock 1.0.2
+# 天音时钟 · Amane Clock 1.0.3
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
@@ -8,6 +8,10 @@
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
+
+## 1.0.3 蓝牙响铃和振动
+
+关闭「提醒设置 → 同时振动」时，铃声启动阶段最多等待约一秒确认路由，期间保持静音。若初次播放失败，临时振动会在重试成功时停止。日志记录核验耗时和临时振动的撤销。媒体静音、仅耳机模式下失去可信路由、持续无法播放时仍会振动。已开始发声后若播放意外中断，保留原有防漏响振动。
 
 ## 1.0.2 熄屏提醒
 
