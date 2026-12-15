@@ -38,7 +38,11 @@ fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(
         deadline = 0, end = 0, snoozed = false) }, templates, config.copy(boot = -1))
 
 data class RingRecord(val name: String, val planned: Long, val actual: Long,
-                      val result: String = "输出未确认", val finish: String = "未结束") {
+                      val result: String = "输出未确认", val finish: String = "未结束",
+                      val received: Long? = null, val serviceAt: Long? = null,
+                      val playAt: Long? = null, val screenAt: Long? = null, val mode: String? = null) {
+    val deliveryDelay get() = received?.minus(planned)
+    val toPlayback get() = received?.let { playAt?.minus(it) }
     fun visible(now: Long) = now - actual <= 604800000L
 }
 
@@ -91,6 +95,13 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
                 val snoozed: Boolean = false, val vibration: Boolean = false,
                 val minutes: Int = -1, val snoozeMinutes: Int = 5) {
     val once get() = minutes == -2
+    // 系统闹钟使用日历时间，倒计时和贪睡仍按经过时间计算剩余时长。
+    fun wakeAt(elapsed: Long, wall: Long): Long? = when {
+        !enabled || ringing || paused != null -> null
+        hourMinute != null && !snoozed -> end
+        else -> wall + left(elapsed)
+    }
+
     fun limitMs() = when (minutes) {
         -1 -> if (hourMinute == null) 60000L else 300000L
         0, -2 -> Long.MAX_VALUE

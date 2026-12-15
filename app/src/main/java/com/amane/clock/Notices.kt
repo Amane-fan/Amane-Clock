@@ -4,18 +4,6 @@ import android.app.*
 import android.content.Intent
 
 fun Engine.notifyTasks(rows: List<Task>) {
-    val timers = rows.timers()
-    notices.activeNotifications.filter { it.id == 2 && timers.none { t -> t.id == it.tag } }
-        .forEach { notices.cancel(it.tag, 2) }
-    timers.forEach { t ->
-        val n = Notification.Builder(this, "timers").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(t.name).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        if (t.paused != null) n.setContentText("已暂停 · " + durationText(t.paused))
-        else n.setUsesChronometer(true).setChronometerCountDown(true).setWhen(t.end)
-        t.actions().forEach { (op, label) -> n.addAction(0, label, action(t, op)) }
-        notices.notify(t.id, 2, n.build())
-    }
     val ringing = rows.filter { it.ringing }
     val service = Intent(this, RingService::class.java)
     if (ringing.isEmpty()) {
@@ -29,6 +17,18 @@ fun Engine.notifyTasks(rows: List<Task>) {
         runCatching { startForegroundService(service) }.onFailure {
             main.post { warning = "后台播放受限，请检查权限" }
         }
+    }
+    val timers = rows.timers()
+    notices.activeNotifications.filter { it.id == 2 && timers.none { t -> t.id == it.tag } }
+        .forEach { notices.cancel(it.tag, 2) }
+    timers.forEach { t ->
+        val n = Notification.Builder(this, "timers").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(t.name).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        if (t.paused != null) n.setContentText("已暂停 · " + durationText(t.paused))
+        else n.setUsesChronometer(true).setChronometerCountDown(true).setWhen(t.end)
+        t.actions().forEach { (op, label) -> n.addAction(0, label, action(t, op)) }
+        notices.notify(t.id, 2, n.build())
     }
 }
 

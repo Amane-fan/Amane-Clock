@@ -149,4 +149,18 @@ class ClockTest {
         assertFalse(dismissedBySwipe(70f, 300f))
         assertTrue(dismissedBySwipe(245f, 300f))
     }
+    @Test fun shortTimersKeepIndependentWakeupsDuringSleep() {
+        val first = countdown("一", 10000, 0, 100000)
+        val second = countdown("二", 72000, 0, 100000)
+        assertEquals(110000L, first.wakeAt(0, 100000))
+        assertEquals(172000L, second.wakeAt(10000, 110000))
+        assertNull(first.adjust("pause", 500, 100500).wakeAt(500, 100500))
+        assertNull(first.tick(10000).wakeAt(10000, 110000))
+    }
+    @Test fun lateBroadcastIsDistinguishedFromSlowPlayback() {
+        val log = RingRecord("午休", 100000, 133500, received = 133000, serviceAt = 133600, playAt = 133900)
+        assertEquals(33000L, log.deliveryDelay)
+        assertEquals(900L, log.toPlayback)
+        assertNull(RingRecord("旧记录", 0, 10).deliveryDelay)
+    }
 }

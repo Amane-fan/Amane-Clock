@@ -15,6 +15,8 @@ data class Entry(@PrimaryKey val id: String, val data: String)
 @Dao
 interface Records {
     @Query("SELECT * FROM Entry") fun all(): List<Entry>
+    @Query("SELECT * FROM Entry WHERE id = :id") fun get(id: String): Entry?
+    @Query("SELECT * FROM Entry WHERE id NOT LIKE '%:%'") fun tasks(): List<Entry>
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(row: Entry)
     @Query("DELETE FROM Entry WHERE id = :id") fun remove(id: String)
 }
@@ -31,6 +33,16 @@ class Engine : Application() {
     val main = Handler(Looper.getMainLooper())
     val alarms by lazy { getSystemService(AlarmManager::class.java) }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
+    // 广播返回后系统会释放自己的唤醒锁，保护异步读取到服务接管之间的空档。
+    private val bridge by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK, "Amane:Delivery"
+        ).apply { setReferenceCounted(false) }
+    }
+    fun bridgeWakeup() = bridge.acquire(15000L)
+    fun releaseBridge() {
+        if (bridge.isHeld) bridge.release()
+    }
     var ringVisible = false
     var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
@@ -68,7 +80,7 @@ class Engine : Application() {
     var logs by mutableStateOf(emptyList<RingRecord>())
     fun record(t: Task, change: (RingRecord) -> RingRecord) {
         val key = "log:" + t.token
-        val previous = db.records().all().find { it.id == key }?.let { json.fromJson(it.data, RingRecord::class.java) }
+        val previous = db.records().get(key)?.let { json.fromJson(it.data, RingRecord::class.java) }
         val updated = change(previous ?: RingRecord(t.name, t.end, System.currentTimeMillis()))
         db.records().put(Entry(key, json.toJson(updated)))
     }
@@ -90,16 +102,20 @@ class Engine : Application() {
         save(task)
         publish()
     }
-    fun read() = db.records().all().filterNot { ":" in it.id }.map { json.fromJson(it.data, Task::class.java) }
+    fun read() = db.records().tasks().map { json.fromJson(it.data, Task::class.java) }
     fun publish() {
+        val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
+        main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview(); loaded = true }
+        notifyTasks(rows)
+        submit { refreshExtras(rows) }
+    }
+
+    private fun refreshExtras(rows: List<Task>) {
         refreshLogs()
         val library = saved("template:")
         val recent = saved("history:").sortedByDescending { it.end - it.duration }.take(20)
         main.post { templates = library; history = recent }
-        val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
-        main.post { tasks = rows; loaded = true; if (rows.any { it.ringing }) stopPreview() }
         runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }
-        notifyTasks(rows)
     }
 
     fun action(t: Task, op: String) = PendingIntent.getBroadcast(this, 0,
@@ -108,19 +124,26 @@ class Engine : Application() {
     fun exact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
     fun save(t: Task) {
         db.records().put(Entry(t.id, json.toJson(t)))
-        if (t.enabled && !t.ringing && t.paused == null) {
-            val event = action(t, "due")
-            val calendar = t.hourMinute != null && !t.snoozed
-            val type = if (calendar) AlarmManager.RTC_WAKEUP else AlarmManager.ELAPSED_REALTIME_WAKEUP
-            val at = if (calendar) t.end else t.deadline
+        scheduleWakeup(t)
+    }
+
+    private fun scheduleWakeup(t: Task) {
+        val at = t.wakeAt(SystemClock.elapsedRealtime(), System.currentTimeMillis()) ?: return
+        fun event(mode: String) = PendingIntent.getBroadcast(this, 0,
+            Intent(this, Events::class.java).setAction("due/${t.id}/${t.token}").putExtra("mode", mode),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (exact()) {
+            val show = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE)
             try {
-                if (exact()) alarms.setExactAndAllowWhileIdle(type, at, event)
-                else alarms.setAndAllowWhileIdle(type, at, event)
+                alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), event("系统闹钟"))
+                return
             } catch (_: SecurityException) {
-                alarms.setAndAllowWhileIdle(type, at, event)
-                main.post { warning = "缺少精确闹钟权限，提醒可能延迟" }
+                // 权限可能在检查后撤销，保留下方非精确提醒。
             }
         }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, event("非精确"))
+        main.post { warning = "精确闹钟不可用，熄屏提醒可能延迟" }
     }
 
     fun recover(reboot: Boolean) {
@@ -148,7 +171,7 @@ class Engine : Application() {
         publish()
     }
 
-    fun handle(command: String) {
+    fun handle(command: String, received: Long? = null, mode: String? = null) {
         if (command.startsWith("widget/")) {
             val (_, widget, selected) = command.split("/")
             db.records().put(Entry("widget:$widget", selected))
@@ -160,6 +183,11 @@ class Engine : Application() {
             return
         }
         if (command == Intent.ACTION_BOOT_COMPLETED) return
+        if (command == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            command == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) {
+            read().forEach { scheduleWakeup(it) }
+            return
+        }
         if (!command.contains("/")) {
             recover(false)
             publish()
@@ -177,10 +205,14 @@ class Engine : Application() {
         when (op) {
             "due" -> {
                 val now = SystemClock.elapsedRealtime()
-                if (task.deliver(token, now) == null) return
+                if (task.deliver(token, now) == null) {
+                    // 系统校时或毫秒级提前送达时，不能丢掉尚未到期的任务。
+                    scheduleWakeup(task)
+                    return
+                }
                 db.runInTransaction {
                     read().mapNotNull { it.deliver(it.token, now) }.forEach { t ->
-                        record(t) { it }
+                        record(t) { it.copy(received = received, mode = mode) }
                         save(t)
                     }
                 }
@@ -197,9 +229,13 @@ class Engine : Application() {
 
 class Events : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val received = System.currentTimeMillis()
+        val command = intent.action ?: return
+        val engine = context.applicationContext as Engine
+        if (command.startsWith("due/")) engine.bridgeWakeup()
         val pending = goAsync()
-        (context.applicationContext as Engine).submit {
-            try { handle(intent.action ?: return@submit) } finally { pending.finish() }
+        engine.submit {
+            try { handle(command, received, intent.getStringExtra("mode")) } finally { pending.finish() }
         }
     }
 }

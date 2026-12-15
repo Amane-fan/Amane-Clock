@@ -1,4 +1,4 @@
-# 天音时钟 · Amane Clock 1.0.1
+# 天音时钟 · Amane Clock 1.0.2
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
@@ -8,6 +8,17 @@
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
+
+## 1.0.2 熄屏提醒
+
+倒计时、闹钟、贪睡优先注册为系统闹钟，状态栏可能出现闹钟图标。Android 13 起声明专用闹钟权限 USE_EXACT_ALARM，Android 12 和 12L 请检查「闹钟和提醒」权限。精确调度不可用时会提示降级。升级会重新安排仍有效的任务。
+
+在「提醒权限 → 七天响铃记录」查看以下信息。
+
+- 「收到」表示应用的广播接收器开始执行。对照计划时间查看偏差，含进程冷启动等耗时。
+- 「触发」表示应用处理到期任务并生成记录。「服务」表示前台响铃服务接管。
+- 「页面」表示响铃 UI 进入组合，不保证屏幕已亮。「播放请求」表示静音确认路由后请求发声，不能代替实际听测。
+- 若收到时已经延迟，检查系统闹钟、电池策略和厂商限制。若收到及时但服务或播放明显滞后，请保留该条完整记录。旧版本未采集的阶段无法追溯。
 
 ## 1.0.1 选铃和锁屏
 

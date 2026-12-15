@@ -66,7 +66,21 @@ fun Checks(engine: Engine) {
         TextButton({ history = !history; engine.submit { refreshLogs() } }) { Text("七天响铃记录") }
         if (history) engine.logs.forEach {
             val format = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
-            Text("${it.name} · 计划 ${format.format(it.planned)} · 触发 ${format.format(it.actual)}\n${it.result} · ${it.finish}")
+            val detail = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.CHINA)
+            fun stamp(time: Long?) = time?.let { value -> detail.format(value) } ?: "未记录"
+            Text(buildString {
+                appendLine("${it.name} · 计划 ${format.format(it.planned)}")
+                if (it.received != null) {
+                    appendLine("${it.mode ?: "提醒"} · 收到 ${stamp(it.received)}（偏差 ${it.deliveryDelay} ms）")
+                    appendLine("服务 ${stamp(it.serviceAt)} · 页面 ${stamp(it.screenAt)}")
+                    append("播放请求 ${stamp(it.playAt)}")
+                    it.toPlayback?.let { delay -> append("（收到后 $delay ms）") }
+                    appendLine()
+                }
+                appendLine("触发 ${stamp(it.actual)} · ${it.finish}")
+                append(it.result)
+            })
+            HorizontalDivider()
         }
     }
     if (engine.warning.isNotEmpty()) Text(engine.warning)

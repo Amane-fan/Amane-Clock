@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 
 @Composable
 fun Alerts(model: ClockModel, rows: List<Task>) {
+    LaunchedEffect(rows.map { it.token }) {
+        val opened = System.currentTimeMillis()
+        model.engine.submit {
+            rows.forEach { t -> record(t) { it.copy(screenAt = it.screenAt ?: opened) } }
+            refreshLogs()
+        }
+    }
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         BoxWithConstraints(Modifier.safeDrawingPadding()) {

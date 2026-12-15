@@ -47,6 +47,11 @@ class RingService : Service() {
         startForeground(1, engine.alert(rows))
         // 保证纯振动时的限时结束也能在熄屏后执行。
         guard.acquire(61 * 60 * 1000L)
+        engine.releaseBridge()
+        val started = System.currentTimeMillis()
+        engine.submit {
+            rows.forEach { task -> record(task) { it.copy(serviceAt = it.serviceAt ?: started) } }
+        }
         expiry.removeCallbacksAndMessages(null)
         waiting.retainAll(rows.map { it.token }.toSet())
         waiting.addAll(rows.lockedReminders(intent?.getBooleanExtra("locked", false) == true))
@@ -139,11 +144,11 @@ class Sound(val engine: Engine, val task: Task) {
         })
     }
     private fun volume() = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
-    private fun report(message: String) {
+    private fun report(message: String, playAt: Long? = null) {
         if (!task.ringing) return
         engine.submit {
             read().filter { it.ringing }.forEach { t ->
-                record(t) { it.copy(result = it.result + " → " + message) }
+                record(t) { it.copy(result = it.result + " → " + message, playAt = it.playAt ?: playAt) }
             }
             refreshLogs()
         }
@@ -230,7 +235,7 @@ class Sound(val engine: Engine, val task: Task) {
                                 }
                                 p.setVolume(1f, 1f)
                                 engine.outputInfo = "已确认路由 · ${device.productName}"
-                                report("路由 ${device.productName}，已请求播放，听感未知")
+                                report("路由 ${device.productName}，已请求播放，听感未知", System.currentTimeMillis())
                                 audible = true
                             } else failed()
                         }
