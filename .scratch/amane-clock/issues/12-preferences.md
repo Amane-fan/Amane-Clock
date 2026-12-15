@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 耳机优先响铃、06 锁屏处理提醒
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 23、26、32、33
 

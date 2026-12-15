@@ -33,7 +33,9 @@ class ClockTest {
         val t = countdown("午休", 1000, 0, 0).tick(1000)
         val later = t.snooze(1200, 1500)
         assertEquals(300000L, later.left(1200))
-        assertNotEquals(t.token, later.token)
+        val ringingAgain = later.tick(301200)
+        assertNull(listOf(ringingAgain).target("stop", t.id, t.token))
+        assertTrue(ringingAgain.ringing)
         assertFalse(later.ringing)
     }
     @Test fun pauseAndExtendInvalidateOriginalEnd() {
@@ -52,7 +54,9 @@ class ClockTest {
         val a = countdown("学习", 5000, 0, 0)
         val b = countdown("学习", 5000, 0, 0)
         assertEquals(listOf(b), listOf(a.tick(5000), b).timers())
-        assertNotEquals(a.id, b.id)
+        val selected = listOf(a, b).target("pause", b.id, b.token)!!
+        assertEquals(4000L, selected.adjust("pause", 1000, 1000).left(4000))
+        assertEquals(1000L, a.left(4000))
     }
     @Test fun weekdayAlarmSkipsWeekend() {
         val friday = java.time.ZonedDateTime.parse("2026-12-11T09:00:00+08:00")
@@ -82,7 +86,7 @@ class ClockTest {
         val template = countdown("午休", 9000, 0, 0).copy(privateOnly = true)
         val started = template.startCopy(5000, 7000)
         assertEquals(16000L, started.end)
-        assertNotEquals(template.id, started.id)
+        assertEquals(9000L, template.end)
         assertTrue(started.privateOnly)
     }
     @Test fun widgetSkipsDisabledAlarm() {
@@ -105,5 +109,17 @@ class ClockTest {
         assertTrue(Config(theme = "black").dark(false))
         assertFalse(Config(theme = "light").dark(true))
         assertTrue(Config().dark(true))
+    }
+    @Test fun oneShotEndsOnCompletionNotMinuteBoundary() {
+        val once = countdown("长音频", 10, 0, 0).copy(minutes = -2)
+        assertEquals(Long.MAX_VALUE, once.limitMs())
+    }
+    @Test fun backupRoundTripPreservesHeadsetPolicy() {
+        val alarm = countdown("起床", 1, 0, 0).copy(hourMinute = 420, privateOnly = true)
+        val raw = backupOf(listOf(alarm), emptyList(), Config()).encode()
+        val restored = decodeBackup(raw).alarms.single()
+        assertEquals(Output.VIBRATE, restored.output(6, false))
+        assertEquals(420, restored.hourMinute)
+        assertTrue(runCatching { decodeBackup(raw.dropLast(1)) }.isFailure)
     }
 }

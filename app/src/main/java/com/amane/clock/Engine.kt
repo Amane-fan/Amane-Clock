@@ -96,45 +96,12 @@ class Engine : Application() {
         main.post { templates = library; history = recent }
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
-        updateWidgets(rows, library)
-        val timers = rows.timers()
-        notices.activeNotifications.filter { it.id == 2 && timers.none { t -> t.id == it.tag } }
-            .forEach { notices.cancel(it.tag, 2) }
-        timers.forEach { t ->
-            val n = Notification.Builder(this, "timers").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(t.name).setOngoing(true).setOnlyAlertOnce(true)
-                .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            if (t.paused != null) n.setContentText("已暂停 · " + durationText(t.paused))
-            else n.setUsesChronometer(true).setChronometerCountDown(true).setWhen(t.end)
-            t.actions().forEach { (op, label) -> n.addAction(0, label, action(t, op)) }
-            notices.notify(t.id, 2, n.build())
-        }
-        val ringing = rows.filter { it.ringing }
-        val service = Intent(this, RingService::class.java)
-        if (ringing.isEmpty()) {
-            stopService(service)
-            notices.cancel(1)
-        } else {
-            notices.notify(1, alert(ringing))
-            runCatching { startForegroundService(service) }.onFailure {
-                main.post { warning = "后台播放受限，请检查权限" }
-            }
-        }
+        runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }
+        notifyTasks(rows)
     }
 
     fun action(t: Task, op: String) = PendingIntent.getBroadcast(this, 0,
         Intent(this, Events::class.java).setAction("$op/${t.id}/${t.token}"), PendingIntent.FLAG_IMMUTABLE)
-
-    fun alert(rows: List<Task>): Notification {
-        val t = rows.first()
-        val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "due").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("时间到了 · ${t.name}").setContentText(rows.joinToString { it.name })
-            .setFullScreenIntent(open, true).setOnlyAlertOnce(true)
-            .addAction(0, "贪睡", action(t, "later"))
-            .setContentIntent(open).setOngoing(true).setCategory(Notification.CATEGORY_ALARM)
-            .addAction(0, "关闭", action(t, "stop")).build()
-    }
 
     fun exact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
     fun save(t: Task) {
@@ -197,7 +164,7 @@ class Engine : Application() {
             return
         }
         val (op, id, token) = command.split("/")
-        val task = read().find { it.id == id && it.token == token } ?: return
+        val task = read().target(op, id, token) ?: return
         if (!task.ringing && op in listOf("pause", "resume", "plus", "cancel")) {
             alarms.cancel(action(task, "due"))
             if (op == "cancel") db.records().remove(id)

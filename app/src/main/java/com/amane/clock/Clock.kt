@@ -5,10 +5,23 @@ data class Config(val tone: String = "", val quick: Long = 300000, val key: Stri
     fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
 }
 
+fun Backup.encode(): String = com.google.gson.Gson().toJson(this)
+
+fun decodeBackup(raw: String): Backup {
+    val json = com.google.gson.Gson()
+    val tree = com.google.gson.JsonParser.parseString(raw)
+    val data = json.fromJson(tree, Backup::class.java)
+    require(data.valid() && json.toJsonTree(data) == tree) { "无效备份或版本不支持" }
+    return data
+}
+
 data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
     fun valid(): Boolean {
         val all = alarms + templates
         return version == 1 && preferences.quick in 1..86399000 &&
+            preferences.theme in listOf("system", "light", "dark", "black") &&
+            (preferences.color.isEmpty() || preferences.color.matches(Regex("[0-9a-fA-F]{6}"))) &&
+            (preferences.tone.isEmpty() || preferences.tone.startsWith("content://")) &&
             preferences.key in listOf("volume", "stop", "later", "mute") &&
             alarms.all { it.hourMinute != null && it.hourMinute in 0..1439 } &&
             templates.all { it.hourMinute == null && it.duration in 1..86399000 } &&
@@ -27,6 +40,14 @@ fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(
 data class RingRecord(val name: String, val planned: Long, val actual: Long,
                       val result: String = "输出未确认", val finish: String = "未结束") {
     fun visible(now: Long) = now - actual <= 604800000L
+}
+
+fun List<Task>.target(op: String, id: String, token: String) = firstOrNull {
+    it.id == id && it.token == token && when (op) {
+        "stop", "later", "timeout", "once" -> it.ringing
+        "due" -> !it.ringing
+        else -> !it.ringing && it.hourMinute == null && it.actions().any { action -> action.first == op }
+    }
 }
 
 fun List<Task>.nextAlarm() = filter { it.hourMinute != null && it.enabled && !it.ringing }.minByOrNull { it.end }
@@ -55,10 +76,10 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
                 val hourMinute: Int? = null, val days: String = "", val enabled: Boolean = true,
                 val snoozed: Boolean = false, val vibration: Boolean = false,
                 val minutes: Int = -1, val snoozeMinutes: Int = 5) {
+    val once get() = minutes == -2
     fun limitMs() = when (minutes) {
         -1 -> if (hourMinute == null) 60000L else 300000L
-        0 -> Long.MAX_VALUE
-        -2 -> 60000L
+        0, -2 -> Long.MAX_VALUE
         else -> minutes * 60000L
     }
     fun startCopy(now: Long, wall: Long) = copy(id = unique(), token = unique(),

@@ -4,7 +4,7 @@
 
 **Blocked by:** 08 快捷计时与控制、11 单次与重复闹钟
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 39
 

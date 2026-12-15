@@ -9,6 +9,11 @@ import android.os.*
 class RingService : Service() {
     private val engine get() = application as Engine
     private val expiry = Handler(Looper.getMainLooper())
+    private val guard by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Amane:Reminder")
+            .apply { setReferenceCounted(false) }
+    }
+    private val muted = mutableSetOf<String>()
     private var audio: Sound? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -18,13 +23,22 @@ class RingService : Service() {
             return START_NOT_STICKY
         }
         startForeground(1, engine.alert(rows))
+        // 保证纯振动时的限时结束也能在熄屏后执行。
+        guard.acquire(61 * 60 * 1000L)
         expiry.removeCallbacksAndMessages(null)
-        rows.filter { it.minutes != 0 }.forEach { t ->
+        rows.filter { it.limitMs() != Long.MAX_VALUE }.forEach { t ->
             expiry.postDelayed({ engine.submit { handle("timeout/${t.id}/${t.token}") } },
                 (t.triggered + t.limitMs() - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         }
-        engine.mute = { audio?.close(); audio = null }
-        val task = rows.merged()
+        muted.retainAll(rows.map { it.token }.toSet())
+        engine.mute = {
+            muted.addAll(rows.map { it.token })
+            audio?.close()
+            audio = null
+        }
+        val playing = rows.filterNot { it.token in muted }
+        if (playing.isEmpty()) return START_STICKY
+        val task = playing.merged().copy(privateOnly = rows.any { it.privateOnly })
         if (audio?.task != task) {
             audio?.close()
             audio = Sound(engine, task).apply { start() }
@@ -33,6 +47,7 @@ class RingService : Service() {
     }
     override fun onDestroy() {
         expiry.removeCallbacksAndMessages(null)
+        if (guard.isHeld) guard.release()
         engine.mute = null
         audio?.close()
         super.onDestroy()
@@ -51,11 +66,20 @@ fun AudioDeviceInfo.headset(engine: Engine): Boolean {
     }.getOrDefault(false)
 }
 
+private fun AudioDeviceInfo.knownSpeaker(engine: Engine) = runCatching {
+    val adapter = engine.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+    adapter.getRemoteDevice(address).bluetoothClass?.deviceClass in listOf(
+        android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER,
+        android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO)
+}.getOrDefault(false)
+
 class Sound(val engine: Engine, val task: Task) {
     private val manager = engine.getSystemService(AudioManager::class.java)
     private val vibrator = engine.getSystemService(Vibrator::class.java)
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var closed = false
+    private var focus: AudioFocusRequest? = null
     private var retry = false
     private var buzzing = false
     private var target = -1
@@ -73,13 +97,16 @@ class Sound(val engine: Engine, val task: Task) {
         override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) { choose() }
     }
     fun start() {
-        engine.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= 33) engine.registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED)
+        else engine.registerReceiver(noisy, filter)
         if (task.vibration) buzz()
         manager.registerAudioDeviceCallback(devices, handler)
         choose()
         handler.post(object : Runnable {
             override fun run() {
-                if (volume() == 0) fallback()
+                if (volume() == 0 && player != null) fallback()
+                else if (audible && player?.isPlaying != true) failed()
                 handler.postDelayed(this, 300)
             }
         })
@@ -102,7 +129,8 @@ class Sound(val engine: Engine, val task: Task) {
                 task.vibration -> "常规振动"
                 else -> "路由或播放不可用"
             })
-            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0))
+            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0),
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
         }
     }
     private fun silence() {
@@ -115,11 +143,18 @@ class Sound(val engine: Engine, val task: Task) {
     private fun fallback() {
         silence()
         buzz()
+        if (task.once && task.ringing) {
+            handler.postDelayed({
+                if (!closed && !audible) engine.submit { handle("timeout/${task.id}/${task.token}") }
+            }, 60000)
+        }
     }
     private fun choose() {
+        if (closed) return
         val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val headphones = outputs.firstOrNull { it.headset(engine) }
-        if (headphones == null && outputs.any { it.type == TYPE_BLUETOOTH_A2DP }) {
+        if (headphones == null && outputs.any { it.type == TYPE_BLUETOOTH_A2DP &&
+                (task.privateOnly || !it.knownSpeaker(engine)) }) {
             engine.warning = "蓝牙类别不明或是音箱，请授权附近设备并核对耳机。当前仅振动"
             return fallback()
         }
@@ -140,9 +175,10 @@ class Sound(val engine: Engine, val task: Task) {
             p.setVolume(0f, 0f)
             p.setDataSource(engine, if (task.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
                 else android.net.Uri.parse(task.tone))
-            p.isLooping = task.minutes != -2
+            // 静音探测期间循环，避免短铃声在确认输出前自然结束。
+            p.isLooping = true
             p.setOnCompletionListener {
-                if (player === p && task.minutes == -2) {
+                if (player === p && task.once && audible) {
                     if (engine.preview === this) engine.stopPreview()
                     else engine.submit { handle("once/${task.id}/${task.token}") }
                 }
@@ -161,7 +197,10 @@ class Sound(val engine: Engine, val task: Task) {
                     handler.postDelayed({
                         if (player === p) {
                             if (p.routedDevice?.id == target && volume() > 0 && p.isPlaying) {
-                                p.seekTo(0)
+                                if (task.once) {
+                                    p.seekTo(0)
+                                    p.isLooping = false
+                                }
                                 p.setVolume(1f, 1f)
                                 engine.outputInfo = "已确认路由 · ${device.productName}"
                                 report("路由 ${device.productName}，已请求播放，听感未知")
@@ -172,19 +211,31 @@ class Sound(val engine: Engine, val task: Task) {
                 }.onFailure { failed() }
             }
             p.prepareAsync()
+            handler.postDelayed({ if (player === p && !audible) failed() }, 5000)
         }.onFailure { failed() }
     }
 
     private fun failed() {
+        val audibleBeforeFailure = audible
         fallback()
         report("播放或路由失败")
         engine.warning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
         if (!retry) {
             retry = true
+            if (audibleBeforeFailure && task.ringing && volume() > 0) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setOnAudioFocusChangeListener { }.build()
+                focus = request
+                val granted = manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                report("播放意外中止，混音情况未知，临时焦点回退授权=$granted")
+            }
             handler.postDelayed({ choose() }, 400)
         }
     }
     fun close() {
+        if (closed) return
+        closed = true
+        focus?.let { manager.abandonAudioFocusRequest(it) }
         manager.unregisterAudioDeviceCallback(devices)
         engine.unregisterReceiver(noisy)
         handler.removeCallbacksAndMessages(null)

@@ -4,7 +4,7 @@
 
 **Blocked by:** 08 快捷计时与控制
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 4、5、6、7
 

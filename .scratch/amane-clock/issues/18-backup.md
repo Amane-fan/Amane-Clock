@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 铃声选择与试听、11 单次与重复闹钟、12 提醒偏好、15 模板与历史
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 44
 

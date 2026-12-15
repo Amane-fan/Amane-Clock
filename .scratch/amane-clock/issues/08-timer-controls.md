@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 首个可安装倒计时
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 2、3、7
 

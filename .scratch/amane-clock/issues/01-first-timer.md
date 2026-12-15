@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 1、5、45
 
@@ -17,4 +17,4 @@
 
 ## Answer
 
-建立离线倒计时和 D 盘构建入口，APK 待验证。设备验收见测试报告，未勾选项尚待核验。
+建立离线倒计时和 D 盘构建入口，APK 已构建，安装待验证。设备验收见测试报告，未勾选项尚待核验。

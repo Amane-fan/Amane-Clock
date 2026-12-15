@@ -9,6 +9,12 @@ import androidx.compose.runtime.*
 
 @Composable
 fun Checks(engine: Engine) {
+    if (Build.VERSION.SDK_INT >= 33 && engine.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+        Button({ permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许提醒通知") }
+    }
     var expanded by remember { mutableStateOf(false) }
     val checks = buildList {
         if (!engine.exact()) add("无法准时调度，提醒可能延迟" to Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)

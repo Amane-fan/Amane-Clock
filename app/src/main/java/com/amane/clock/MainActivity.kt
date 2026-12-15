@@ -12,15 +12,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-class ClockModel(val engine: Engine) : ViewModel() {
+class ClockModel(application: android.app.Application) : androidx.lifecycle.AndroidViewModel(application) {
+    val engine = application as Engine
+    var selectedTone by mutableStateOf<String?>(null)
+    fun loadReminder(t: Task) {
+        privateOnly = t.privateOnly
+        minutes = t.minutes
+        snoozeMinutes = t.snoozeMinutes
+        vibration = t.vibration
+        selectedTone = t.tone
+    }
     var name by mutableStateOf("")
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     var privateOnly by mutableStateOf(false)
@@ -29,16 +36,21 @@ class ClockModel(val engine: Engine) : ViewModel() {
     var vibration by mutableStateOf(false)
     var seconds by mutableIntStateOf(10)
     fun draft() = countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
-        .copy(privateOnly = privateOnly, tone = engine.config.tone, minutes = minutes, snoozeMinutes = snoozeMinutes, vibration = vibration)
+        .copy(privateOnly = privateOnly, tone = selectedTone ?: engine.config.tone, minutes = minutes, snoozeMinutes = snoozeMinutes, vibration = vibration)
     fun start(ms: Long = seconds * 1000L) {
         if (ms <= 0) return
         val t = draft().copy(duration = ms, deadline = elapsedRealtime() + ms, end = System.currentTimeMillis() + ms)
+        engine.configure(engine.config.copy(tone = t.tone))
         engine.submit { begin(t) }
     }
 }
 
-class MainActivity : ComponentActivity() {
-    private val model by lazy { ClockModel(application as Engine) }
+class MainActivity : ReminderActivity() {
+    private val model by viewModels<ClockModel>()
+    override fun onStop() {
+        model.engine.stopPreview()
+        super.onStop()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -65,6 +77,16 @@ fun Home(model: ClockModel) {
 
             delay(200)
         }
+    }
+    val alerts = model.engine.tasks.filter { it.ringing }
+    if (alerts.isNotEmpty()) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.systemBarsPadding().padding(24.dp)) {
+                Text("时间到了", fontSize = 32.sp)
+                Alerts(model, alerts)
+            }
+        }
+        return
     }
     Scaffold(bottomBar = {
         NavigationBar {
@@ -106,18 +128,18 @@ fun Home(model: ClockModel) {
                             bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
                     })
                 }
+                Button({ model.start() }, Modifier.fillMaxWidth().height(52.dp), enabled = model.seconds > 0) {
+                    Text("开始计时  ·  " + durationText(model.seconds * 1000L))
+                }
                 Tone(model, now)
-                Button({ model.start() }, enabled = model.seconds > 0) { Text("开始计时") }
                 Library(model)
-            } else item { Alarms(model, now) }
+            } else item { Alarms(remember { ClockModel(model.engine) }, now) }
         }
     }
-    val ringing = model.engine.tasks.filter { it.ringing }
-    if (ringing.isNotEmpty()) AlertDialog({}, {}, title = { Text("时间到了") },
-        text = { Alerts(model, ringing) })
+
 }
 
-class RingActivity : ComponentActivity() {
+abstract class ReminderActivity : ComponentActivity() {
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
         val engine = application as Engine
         val t = engine.tasks.firstOrNull { it.ringing }
@@ -129,6 +151,9 @@ class RingActivity : ComponentActivity() {
         }
         return true
     }
+}
+
+class RingActivity : ReminderActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val model = ClockModel(application as Engine)

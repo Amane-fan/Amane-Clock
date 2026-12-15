@@ -25,11 +25,7 @@ fun Library(model: ClockModel) {
                 editing = t.id
                 model.name = t.name
                 model.seconds = (t.duration / 1000).toInt()
-                model.privateOnly = t.privateOnly
-                model.minutes = t.minutes
-                model.vibration = t.vibration
-                model.snoozeMinutes = t.snoozeMinutes
-                engine.configure(engine.config.copy(tone = t.tone))
+                model.loadReminder(t)
             }) { Text("编辑") }
             TextButton({
                 editing = null

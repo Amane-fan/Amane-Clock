@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.gson.JsonParser
 import java.time.ZonedDateTime
 
 @Composable
@@ -17,7 +16,7 @@ fun Migration(engine: Engine) {
         if (uri != null) engine.submit {
             val backup = backupOf(read(), saved("template:"), config)
             requireNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
-                it.write(json.toJson(backup))
+                it.write(backup.encode())
             }
             main.post { warning = "备份已导出" }
         }
@@ -38,9 +37,7 @@ fun Migration(engine: Engine) {
 
 fun Engine.importBackup(uri: Uri) {
     val raw = requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
-    val tree = JsonParser.parseString(raw)
-    val data = json.fromJson(tree, Backup::class.java)
-    require(data.valid() && json.toJsonTree(data) == tree) { "无效备份或版本不支持" }
+    val data = decodeBackup(raw)
     val existing = read()
     val old = existing.filter { it.hourMinute != null }
     require(existing.none { it.ringing || it.snoozed } && data.alarms.none { a ->

@@ -55,12 +55,12 @@ fun Tone(model: ClockModel, now: Long) {
     val local = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) runCatching {
             engine.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            engine.configure(engine.config.copy(tone = uri.toString()))
+            model.selectedTone = uri.toString()
         }.onFailure { engine.warning = "无法保留访问权限，请重新选择" }
     }
     val system = rememberLauncherForActivityResult(StartActivityForResult()) {
         it.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)?.let { uri ->
-            engine.configure(engine.config.copy(tone = uri.toString()))
+            model.selectedTone = uri.toString()
         }
     }
     DisposableEffect(Unit) { onDispose { engine.stopPreview() } }

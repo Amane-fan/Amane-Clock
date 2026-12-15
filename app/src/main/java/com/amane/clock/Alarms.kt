@@ -18,7 +18,7 @@ fun Alarms(model: ClockModel, now: Long) {
     var keyboard by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("08:00") }
     var name by remember { mutableStateOf("") }
-    var privateOnly by remember { mutableStateOf(false) }
+
     fun formatted(m: Int) = "%02d:%02d".format(m / 60, m % 60)
     val parsed = runCatching { LocalTime.parse(input, DateTimeFormatter.ISO_LOCAL_TIME).toSecondOfDay() / 60 }.getOrNull()
     if (keyboard) OutlinedTextField(input, { input = it }, label = { Text("时间 HH:mm") }, isError = parsed == null)
@@ -42,13 +42,13 @@ fun Alarms(model: ClockModel, now: Long) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("仅耳机响铃")
-        Switch(privateOnly, { privateOnly = it; model.privateOnly = it })
+        Switch(model.privateOnly, { model.privateOnly = it })
     }
     Tone(model, now)
     Button({
         val old = editing
         val t = model.draft().copy(id = old?.id ?: unique(), name = name.ifBlank { "闹钟" },
-            privateOnly = privateOnly, hourMinute = if (keyboard) parsed else minutes, days = days)
+            hourMinute = if (keyboard) parsed else minutes, days = days)
         engine.submit { replaceAlarm(old, t) }
         editing = null
     }, enabled = !keyboard || parsed != null) { Text(if (editing == null) "添加闹钟" else "保存修改") }
@@ -61,13 +61,8 @@ fun Alarms(model: ClockModel, now: Long) {
                 minutes = t.hourMinute!!
                 input = formatted(minutes)
                 name = t.name
-                privateOnly = t.privateOnly
-                model.privateOnly = privateOnly
                 days = t.days
-                model.minutes = t.minutes
-                model.snoozeMinutes = t.snoozeMinutes
-                model.vibration = t.vibration
-                engine.configure(engine.config.copy(tone = t.tone))
+                model.loadReminder(t)
             }) { Text("编辑") }
             TextButton({ engine.submit { replaceAlarm(t, null) }; editing = null }) { Text("删除") }
         }

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 后台准时提醒
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 13、14、17、21、22、24、25
 

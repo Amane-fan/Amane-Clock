@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 仅耳机模式、06 锁屏处理提醒、10 多任务倒计时、11 单次与重复闹钟
 
-**Status:** resolved
+**Status:** pending-device
 
 关联用户故事 34
 

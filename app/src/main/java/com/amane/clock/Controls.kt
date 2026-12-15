@@ -5,7 +5,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun Wheels(seconds: Int, alarm: Boolean = false, change: (Int) -> Unit) {
@@ -13,23 +17,32 @@ fun Wheels(seconds: Int, alarm: Boolean = false, change: (Int) -> Unit) {
         listOf(3600, 60, 1).take(if (alarm) 2 else 3).forEachIndexed { i, unit ->
             val max = if (i == 0) 23 else 59
             val current = seconds / unit % (max + 1)
-            AndroidView(factory = { context ->
-                android.widget.NumberPicker(context).apply {
-                    minValue = 0
-                    maxValue = max
-                    isHapticFeedbackEnabled = false
-                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    setFormatter { "%02d".format(it) + "时分秒"[i] }
+            val pager = rememberPagerState(initialPage = current) { max + 1 }
+            val latestChange by rememberUpdatedState(change)
+            val total by rememberUpdatedState(seconds)
+            LaunchedEffect(current) {
+                if (!pager.isScrollInProgress && current != pager.currentPage) pager.scrollToPage(current)
+            }
+            LaunchedEffect(pager) {
+                snapshotFlow { pager.currentPage }.collect { page ->
+                    val previous = total / unit % (max + 1)
+                    if (page != previous) latestChange(total + (page - previous) * unit)
                 }
-            }, modifier = Modifier.width(90.dp).height(128.dp), update = { picker ->
-                picker.value = current
-                picker.setOnValueChangedListener { _, _, new -> change(seconds + (new - current) * unit) }
-            })
+            }
+            VerticalPager(pager, Modifier.width(90.dp).height(132.dp),
+                pageSize = PageSize.Fixed(44.dp), contentPadding = PaddingValues(vertical = 44.dp)) { page ->
+                val selected = pager.currentPage == page
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.fillMaxSize().padding(horizontal = 2.dp)
+                    .background(if (selected) colors.secondaryContainer else Color.Transparent,
+                        RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Text("%02d".format(page) + "时分秒"[i], fontSize = if (selected) 22.sp else 16.sp,
+                        color = if (selected) colors.onSecondaryContainer else colors.onSurface.copy(alpha = .6f))
+                }
+            }
         }
     }
 }
-
-
 
 @Composable
 fun Controls(model: ClockModel, task: Task, now: Long) {
