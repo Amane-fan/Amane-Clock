@@ -1,0 +1,97 @@
+package com.amane.clock
+
+import android.os.Bundle
+import android.os.SystemClock.elapsedRealtime
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+class ClockModel : ViewModel() {
+    var task by mutableStateOf<Task?>(null)
+    fun start() {
+        task = countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<ClockModel>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(lightColorScheme(primary = Color(0xffC5678B),
+                background = Color(0xffFFF8FA), onBackground = Color(0xff352F33),
+                secondaryContainer = Color(0xffF5C7D9))) {
+                Home(model)
+            }
+        }
+    }
+}
+
+@Composable
+fun Home(model: ClockModel) {
+    var tab by remember { mutableIntStateOf(0) }
+    var now by remember { mutableLongStateOf(elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = elapsedRealtime()
+            model.task = model.task?.tick(now)
+            delay(200)
+        }
+    }
+    Scaffold(bottomBar = {
+        NavigationBar {
+            listOf("倒计时", "闹钟").forEachIndexed { i, label ->
+                NavigationBarItem(tab == i, { tab = i }, { Text(label) })
+            }
+        }
+    }) { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Text("天音  ·  Amane Clock", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleLarge) }
+            if (tab == 0) item {
+                model.task?.let { Dial(it, now) }
+                Button({ model.start() }) { Text("开始 10 秒") }
+            } else item { Text("暂无闹钟") }
+        }
+    }
+    if (model.task?.ringing == true) AlertDialog({}, {
+        TextButton({ model.task = null }) { Text("关闭") }
+    }, title = { Text("时间到了") })
+}
+
+fun timeText(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+
+fun durationText(ms: Long): String {
+    val s = (ms + 999) / 1000
+    return "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
+}
+
+@Composable
+fun Dial(task: Task, now: Long) {
+    val left = task.left(now)
+    Box(Modifier.size(250.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(progress = { (left.toFloat() / task.duration).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxSize(), strokeWidth = 9.dp,
+            trackColor = MaterialTheme.colorScheme.secondaryContainer)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(task.name, maxLines = 1)
+            Text(durationText(left), fontSize = 38.sp)
+            Text("预计 " + timeText(task.end) + " 结束")
+        }
+    }
+}
