@@ -23,10 +23,13 @@ class ClockModel(val engine: Engine) : ViewModel() {
     val task get() = engine.tasks.firstOrNull()
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     var privateOnly by mutableStateOf(false)
-    fun draft() = countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())
+    var seconds by mutableIntStateOf(10)
+    fun draft() = countdown("倒计时", seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
         .copy(privateOnly = privateOnly, tone = engine.config.tone)
-    fun start() {
-        engine.submit { save(draft()); publish() }
+    fun start(ms: Long = seconds * 1000L) {
+        if (ms <= 0) return
+        val t = draft().copy(duration = ms, deadline = elapsedRealtime() + ms, end = System.currentTimeMillis() + ms)
+        engine.submit { save(t); publish() }
     }
 }
 
@@ -74,7 +77,14 @@ fun Home(model: ClockModel) {
             item { Text("天音  ·  Amane Clock", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleLarge) }
             item { Checks(model.engine) }
             if (tab == 0) item {
-                model.task?.let { Dial(it, now) }
+                model.task?.let { Controls(model, it, now) }
+                Wheels(model.seconds) { model.seconds = it }
+                Row {
+                    val quick = model.engine.config.quick
+                    TextButton({ model.start(quick) }) { Text("快捷 " + durationText(quick)) }
+                    TextButton({ model.engine.configure(model.engine.config.copy(quick = model.seconds * 1000L)) },
+                        enabled = model.seconds > 0) { Text("设为快捷") }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("仅耳机响铃  ")
                     Switch(model.privateOnly, {
@@ -84,7 +94,7 @@ fun Home(model: ClockModel) {
                     })
                 }
                 Tone(model, now)
-                Button({ model.start() }) { Text("开始 10 秒") }
+                Button({ model.start() }, enabled = model.seconds > 0) { Text("开始计时") }
             } else item { Text("暂无闹钟") }
         }
     }
@@ -145,7 +155,7 @@ fun Dial(task: Task, now: Long) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(task.name, maxLines = 1)
             Text(durationText(left), fontSize = 38.sp)
-            Text("预计 " + timeText(task.end) + " 结束")
+            Text(if (task.paused != null) "已暂停" else "预计 " + timeText(task.end) + " 结束")
         }
     }
 }

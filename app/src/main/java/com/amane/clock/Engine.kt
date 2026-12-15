@@ -91,7 +91,7 @@ class Engine : Application() {
     fun exact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
     fun save(t: Task) {
         db.records().put(Entry(t.id, json.toJson(t)))
-        if (!t.ringing) {
+        if (!t.ringing && t.paused == null) {
             val event = action(t, "due")
             val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
             try {
@@ -107,6 +107,11 @@ class Engine : Application() {
     fun handle(command: String) {
         val (op, id, token) = command.split("/")
         val task = read().find { it.id == id && it.token == token } ?: return
+        if (!task.ringing && op in listOf("pause", "resume", "plus", "cancel")) {
+            alarms.cancel(action(task, "due"))
+            if (op == "cancel") db.records().remove(id)
+            else save(task.adjust(op, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
+        }
         when (op) {
             "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))

@@ -36,4 +36,12 @@ class ClockTest {
         assertNotEquals(t.token, later.token)
         assertFalse(later.ringing)
     }
+    @Test fun pauseAndExtendInvalidateOriginalEnd() {
+        val t = countdown("学习", 10000, 0, 0)
+        val paused = t.adjust("pause", 2500, 2500)
+        assertEquals(7500L, paused.left(15000))
+        val resumed = paused.adjust("resume", 15000, 15000).adjust("plus", 16000, 16000)
+        assertNull(resumed.deliver(t.token, 83000))
+        assertEquals(82500L, resumed.end)
+    }
 }
