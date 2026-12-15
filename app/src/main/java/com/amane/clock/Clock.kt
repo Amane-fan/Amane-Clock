@@ -1,5 +1,8 @@
 package com.amane.clock
 
+fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume" to "继续",
+    "plus" to "+1 分钟", "cancel" to "取消")
+
 enum class Output { VIBRATE, HEADSET, SPEAKER }
 
 fun Task.output(volume: Int, headset: Boolean) = when {

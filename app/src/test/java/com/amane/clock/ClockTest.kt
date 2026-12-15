@@ -44,4 +44,8 @@ class ClockTest {
         assertNull(resumed.deliver(t.token, 83000))
         assertEquals(82500L, resumed.end)
     }
+    @Test fun notificationHasResumeOnlyWhenPaused() {
+        val t = countdown("午休", 10000, 0, 0).adjust("pause", 300, 300)
+        assertEquals(listOf("继续", "+1 分钟", "取消"), t.actions().map { it.second })
+    }
 }

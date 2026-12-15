@@ -29,8 +29,7 @@ fun Wheels(seconds: Int, alarm: Boolean = false, change: (Int) -> Unit) {
     }
 }
 
-fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume" to "继续",
-    "plus" to "+1 分钟", "cancel" to "取消")
+
 
 @Composable
 fun Controls(model: ClockModel, task: Task, now: Long) {
