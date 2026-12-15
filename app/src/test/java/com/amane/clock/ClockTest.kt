@@ -48,4 +48,10 @@ class ClockTest {
         val t = countdown("午休", 10000, 0, 0).adjust("pause", 300, 300)
         assertEquals(listOf("继续", "+1 分钟", "取消"), t.actions().map { it.second })
     }
+    @Test fun sameNameTimersHaveIndependentControls() {
+        val a = countdown("学习", 5000, 0, 0)
+        val b = countdown("学习", 5000, 0, 0)
+        assertEquals(listOf(b), listOf(a.tick(5000), b).timers())
+        assertNotEquals(a.id, b.id)
+    }
 }

@@ -1,5 +1,7 @@
 package com.amane.clock
 
+fun List<Task>.timers() = filter { !it.ringing }
+
 fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume" to "继续",
     "plus" to "+1 分钟", "cancel" to "取消")
 

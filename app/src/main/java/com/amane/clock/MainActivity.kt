@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,11 +21,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class ClockModel(val engine: Engine) : ViewModel() {
-    val task get() = engine.tasks.firstOrNull()
+    var name by mutableStateOf("")
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     var privateOnly by mutableStateOf(false)
     var seconds by mutableIntStateOf(10)
-    fun draft() = countdown("倒计时", seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
+    fun draft() = countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
         .copy(privateOnly = privateOnly, tone = engine.config.tone)
     fun start(ms: Long = seconds * 1000L) {
         if (ms <= 0) return
@@ -77,7 +78,18 @@ fun Home(model: ClockModel) {
             item { Text("天音  ·  Amane Clock", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleLarge) }
             item { Checks(model.engine) }
             if (tab == 0) item {
-                model.task?.let { Controls(model, it, now) }
+                val timers = model.engine.tasks.timers()
+                if (timers.isNotEmpty()) {
+                    val pages = rememberPagerState { timers.size }
+                    Text("${pages.currentPage + 1} / ${timers.size} · 左右切换")
+                    HorizontalPager(pages, key = { timers[it].id }) { i ->
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Controls(model, timers[i], now)
+                        }
+                    }
+                }
+                OutlinedTextField(model.name, { model.name = it.take(32) },
+                    label = { Text("计时名称") }, singleLine = true)
                 Wheels(model.seconds) { model.seconds = it }
                 Row {
                     val quick = model.engine.config.quick

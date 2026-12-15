@@ -63,7 +63,7 @@ class Engine : Application() {
     fun publish() {
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
-        val timers = rows.filter { !it.ringing }
+        val timers = rows.timers()
         notices.activeNotifications.filter { it.id == 2 && timers.none { t -> t.id == it.tag } }
             .forEach { notices.cancel(it.tag, 2) }
         timers.forEach { t ->
