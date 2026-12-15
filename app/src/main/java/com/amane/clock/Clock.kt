@@ -30,6 +30,9 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
         -2 -> 60000L
         else -> minutes * 60000L
     }
+    fun startCopy(now: Long, wall: Long) = copy(id = unique(), token = unique(),
+        deadline = now + duration, end = wall + duration)
+
     fun restore(wall: Long, elapsed: Long): Task? {
         if (paused != null || !enabled) return this
         if (end > wall && !ringing) return copy(deadline = elapsed + end - wall, token = unique())

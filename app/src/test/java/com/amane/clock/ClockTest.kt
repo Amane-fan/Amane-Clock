@@ -78,4 +78,11 @@ class ClockTest {
         assertEquals(5000L, task.restore(15000, 500)!!.left(500))
         assertEquals(9000L, task.adjust("pause", 2000, 11000).restore(30000, 1)!!.left(2))
     }
+    @Test fun templateStartsIndependentCopy() {
+        val template = countdown("午休", 9000, 0, 0).copy(privateOnly = true)
+        val started = template.startCopy(5000, 7000)
+        assertEquals(16000L, started.end)
+        assertNotEquals(template.id, started.id)
+        assertTrue(started.privateOnly)
+    }
 }

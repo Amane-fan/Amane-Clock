@@ -63,8 +63,21 @@ class Engine : Application() {
         runCatching { work() }.onFailure { main.post { warning = "操作失败：${it.message}" } }
     }
 
-    fun read() = db.records().all().map { json.fromJson(it.data, Task::class.java) }
+    var templates by mutableStateOf(emptyList<Task>())
+    var history by mutableStateOf(emptyList<Task>())
+    fun saved(prefix: String) = db.records().all().filter { it.id.startsWith(prefix) }
+        .map { json.fromJson(it.data, Task::class.java) }
+    fun begin(source: Task) {
+        val task = source.startCopy(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        db.records().put(Entry("history:" + task.id, json.toJson(task)))
+        save(task)
+        publish()
+    }
+    fun read() = db.records().all().filterNot { ":" in it.id }.map { json.fromJson(it.data, Task::class.java) }
     fun publish() {
+        val library = saved("template:")
+        val recent = saved("history:").sortedByDescending { it.end - it.duration }.take(20)
+        main.post { templates = library; history = recent }
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
         val timers = rows.timers()

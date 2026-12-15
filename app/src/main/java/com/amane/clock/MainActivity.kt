@@ -33,7 +33,7 @@ class ClockModel(val engine: Engine) : ViewModel() {
     fun start(ms: Long = seconds * 1000L) {
         if (ms <= 0) return
         val t = draft().copy(duration = ms, deadline = elapsedRealtime() + ms, end = System.currentTimeMillis() + ms)
-        engine.submit { save(t); publish() }
+        engine.submit { begin(t) }
     }
 }
 
@@ -110,6 +110,7 @@ fun Home(model: ClockModel) {
                 }
                 Tone(model, now)
                 Button({ model.start() }, enabled = model.seconds > 0) { Text("开始计时") }
+                Library(model)
             } else item { Alarms(model, now) }
         }
     }
