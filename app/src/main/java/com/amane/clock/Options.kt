@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.datastore.preferences.core.*
@@ -15,7 +17,7 @@ import kotlinx.coroutines.runBlocking
 
 val Context.preferences by preferencesDataStore("preferences")
 val configKey = stringPreferencesKey("config")
-data class Config(val tone: String = "", val quick: Long = 300000)
+data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume")
 
 fun Engine.configure(value: Config) {
     config = value
@@ -23,8 +25,26 @@ fun Engine.configure(value: Config) {
 }
 
 @Composable
+fun <T> Choices(title: String, choices: Map<T, String>, current: T, select: (T) -> Unit) {
+    Text(title)
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        choices.forEach { (key, label) -> FilterChip(current == key, { select(key) }, { Text(label) }) }
+    }
+}
+
+@Composable
 fun Tone(model: ClockModel, now: Long) {
     val engine = model.engine
+    var show by remember { mutableStateOf(false) }
+    TextButton({ show = !show }) { Text("提醒设置 · 贪睡 ${model.snoozeMinutes} 分钟") }
+    if (show) {
+        Row { Text("同时振动"); Switch(model.vibration, { model.vibration = it }) }
+        Choices("响铃", mapOf(-1 to "默认", -2 to "一次", 0 to "持续", 1 to "1 分", 3 to "3 分", 5 to "5 分", 10 to "10 分"),
+            model.minutes) { model.minutes = it }
+        Choices("贪睡", (1..30).associateWith { "$it 分" }, model.snoozeMinutes) { model.snoozeMinutes = it }
+        Choices("音量键", mapOf("volume" to "音量", "stop" to "关闭", "later" to "贪睡", "mute" to "停声"),
+            engine.config.key) { engine.configure(engine.config.copy(key = it)) }
+    }
     val audio = engine.getSystemService(AudioManager::class.java)
     val devices = remember(now / 1000) { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
     val candidate = devices.firstOrNull { it.headset(engine) }

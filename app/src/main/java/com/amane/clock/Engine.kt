@@ -32,6 +32,7 @@ class Engine : Application() {
     val alarms by lazy { getSystemService(AlarmManager::class.java) }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
     var tasks by mutableStateOf(emptyList<Task>())
+    var mute: (() -> Unit)? = null
     var config by mutableStateOf(Config())
     var outputInfo by mutableStateOf("尚未确认输出")
     var preview by mutableStateOf<Sound?>(null)
@@ -141,7 +142,7 @@ class Engine : Application() {
         when (op) {
             "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
-            "stop" -> if (task.ringing) {
+            "stop", "timeout", "once" -> if (task.ringing) {
                 if (task.hourMinute == null) db.records().remove(id)
                 else replaceAlarm(task, task.copy(enabled = task.days.isNotEmpty()))
             }

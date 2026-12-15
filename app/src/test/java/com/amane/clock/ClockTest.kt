@@ -59,4 +59,10 @@ class ClockTest {
         val alarm = countdown("上班", 1, 0, 0).copy(hourMinute = 480, days = "12345")
         assertEquals("2026-12-14T08:00+08:00", alarm.next(friday).toString())
     }
+    @Test fun independentReminderLimits() {
+        val a = countdown("课", 1000, 0, 0)
+        assertEquals(60000L, a.limitMs())
+        assertEquals(300000L, a.copy(hourMinute = 500).limitMs())
+        assertEquals(120000L, a.copy(snoozeMinutes = 2).snooze(0, 0).end)
+    }
 }

@@ -8,6 +8,7 @@ import android.os.*
 
 class RingService : Service() {
     private val engine get() = application as Engine
+    private val expiry = Handler(Looper.getMainLooper())
     private var audio: Sound? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -17,6 +18,12 @@ class RingService : Service() {
             return START_NOT_STICKY
         }
         startForeground(1, engine.alert(rows))
+        expiry.removeCallbacksAndMessages(null)
+        rows.filter { it.minutes != 0 }.forEach { t ->
+            expiry.postDelayed({ engine.submit { handle("timeout/${t.id}/${t.token}") } },
+                (t.triggered + t.limitMs() - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        }
+        engine.mute = { audio?.close(); audio = null }
         val task = rows.first()
         if (audio?.task != task) {
             audio?.close()
@@ -25,6 +32,8 @@ class RingService : Service() {
         return START_STICKY
     }
     override fun onDestroy() {
+        expiry.removeCallbacksAndMessages(null)
+        engine.mute = null
         audio?.close()
         super.onDestroy()
     }
@@ -65,6 +74,7 @@ class Sound(val engine: Engine, val task: Task) {
     }
     fun start() {
         engine.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        if (task.vibration) buzz()
         manager.registerAudioDeviceCallback(devices, handler)
         choose()
         handler.post(object : Runnable {
@@ -116,7 +126,13 @@ class Sound(val engine: Engine, val task: Task) {
             p.setVolume(0f, 0f)
             p.setDataSource(engine, if (task.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
                 else android.net.Uri.parse(task.tone))
-            p.isLooping = true
+            p.isLooping = task.minutes != -2
+            p.setOnCompletionListener {
+                if (player === p && task.minutes == -2) {
+                    if (engine.preview === this) engine.stopPreview()
+                    else engine.submit { handle("once/${task.id}/${task.token}") }
+                }
+            }
             p.setOnErrorListener { _, _, _ -> if (player === p) failed(); true }
             p.setOnPreparedListener {
                 if (player === p) runCatching {

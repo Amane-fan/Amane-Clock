@@ -19,7 +19,14 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
                 val id: String = unique(), val token: String = unique(),
                 val triggered: Long = 0, val privateOnly: Boolean = false, val tone: String = "", val paused: Long? = null,
                 val hourMinute: Int? = null, val days: String = "", val enabled: Boolean = true,
-                val snoozed: Boolean = false) {
+                val snoozed: Boolean = false, val vibration: Boolean = false,
+                val minutes: Int = -1, val snoozeMinutes: Int = 5) {
+    fun limitMs() = when (minutes) {
+        -1 -> if (hourMinute == null) 60000L else 300000L
+        0 -> Long.MAX_VALUE
+        -2 -> 60000L
+        else -> minutes * 60000L
+    }
     fun next(now: java.time.ZonedDateTime): java.time.ZonedDateTime {
         val minutes = requireNotNull(hourMinute)
         return (0L..7L).map { now.toLocalDate().plusDays(it)
@@ -32,8 +39,8 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
         return copy(end = stamp, deadline = elapsed + stamp - now.toInstant().toEpochMilli(),
             ringing = false, token = unique(), triggered = 0, snoozed = false)
     }
-    fun snooze(now: Long, wall: Long) = copy(snoozed = true, deadline = now + 300000, end = wall + 300000,
-        token = unique(), ringing = false, triggered = 0, duration = 300000)
+    fun snooze(now: Long, wall: Long) = copy(snoozed = true, deadline = now + snoozeMinutes * 60000L, end = wall + snoozeMinutes * 60000L,
+        token = unique(), ringing = false, triggered = 0, duration = snoozeMinutes * 60000L)
     fun deliver(event: String, now: Long) =
         if (enabled && paused == null && token == event && !ringing && now >= deadline) tick(now).copy(triggered = now) else null
     fun adjust(op: String, now: Long, wall: Long): Task {

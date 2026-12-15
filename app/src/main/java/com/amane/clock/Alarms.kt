@@ -64,6 +64,9 @@ fun Alarms(model: ClockModel, now: Long) {
                 privateOnly = t.privateOnly
                 model.privateOnly = privateOnly
                 days = t.days
+                model.minutes = t.minutes
+                model.snoozeMinutes = t.snoozeMinutes
+                model.vibration = t.vibration
                 engine.configure(engine.config.copy(tone = t.tone))
             }) { Text("编辑") }
             TextButton({ engine.submit { replaceAlarm(t, null) }; editing = null }) { Text("删除") }

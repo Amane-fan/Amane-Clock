@@ -24,9 +24,12 @@ class ClockModel(val engine: Engine) : ViewModel() {
     var name by mutableStateOf("")
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     var privateOnly by mutableStateOf(false)
+    var minutes by mutableIntStateOf(-1)
+    var snoozeMinutes by mutableIntStateOf(5)
+    var vibration by mutableStateOf(false)
     var seconds by mutableIntStateOf(10)
     fun draft() = countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
-        .copy(privateOnly = privateOnly, tone = engine.config.tone)
+        .copy(privateOnly = privateOnly, tone = engine.config.tone, minutes = minutes, snoozeMinutes = snoozeMinutes, vibration = vibration)
     fun start(ms: Long = seconds * 1000L) {
         if (ms <= 0) return
         val t = draft().copy(duration = ms, deadline = elapsedRealtime() + ms, end = System.currentTimeMillis() + ms)
@@ -116,6 +119,17 @@ fun Home(model: ClockModel) {
 }
 
 class RingActivity : ComponentActivity() {
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val engine = application as Engine
+        val t = engine.tasks.firstOrNull { it.ringing }
+        val op = engine.config.key
+        if (keyCode !in listOf(24, 25) || t == null || op == "volume") return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) {
+            if (op == "mute") engine.mute?.invoke()
+            else engine.submit { handle("$op/${t.id}/${t.token}") }
+        }
+        return true
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val model = ClockModel(application as Engine)
@@ -139,7 +153,7 @@ fun Alerts(model: ClockModel, rows: List<Task>) {
             val t = rows[i]
             var slide by remember { mutableFloatStateOf(0f) }
             Text(t.name, style = MaterialTheme.typography.titleLarge)
-            Button({ model.act(t, "later") }) { Text("贪睡 5 分钟") }
+            Button({ model.act(t, "later") }) { Text("贪睡 ${t.snoozeMinutes} 分钟") }
             Text("向右滑动关闭")
             Slider(slide, { slide = it }, onValueChangeFinished = {
                 if (slide > 0.86f) model.act(t, "stop")
