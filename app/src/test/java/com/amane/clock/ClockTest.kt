@@ -122,4 +122,31 @@ class ClockTest {
         assertEquals(420, restored.hourMinute)
         assertTrue(runCatching { decodeBackup(raw.dropLast(1)) }.isFailure)
     }
+    @Test fun headphonePreviewCannotSwitchToSpeakerOnDisconnect() {
+        val normal = countdown("午休", 1000, 0, 0)
+        val preview = normal.previewTone("content://alarm/3", headphonesConnected = true)
+        assertEquals("content://alarm/3", preview.tone)
+        assertEquals(Output.HEADSET, preview.output(6, true))
+        assertEquals(Output.VIBRATE, preview.output(6, false))
+        assertEquals(Output.SPEAKER, normal.output(6, false))
+    }
+    @Test fun ringPageWaitsForRestoredTasks() {
+        val ringing = countdown("午休", 10, 0, 0).tick(10)
+        assertFalse(emptyList<Task>().shouldClosePage(loaded = false))
+        assertFalse(listOf(ringing).shouldClosePage(loaded = true))
+        assertTrue(listOf(ringing.snooze(20, 20)).shouldClosePage(loaded = true))
+    }
+    @Test fun unlockOnlyOpensStillRingingLockedReminder() {
+        val alert = countdown("午休", 10, 0, 0).tick(10)
+        val waiting = listOf(alert).lockedReminders(true)
+        assertTrue(listOf(alert).needsReminderPage(waiting))
+        assertFalse(listOf(alert.snooze(12, 12)).needsReminderPage(waiting))
+        assertFalse(listOf(alert).needsReminderPage(listOf(alert).lockedReminders(false)))
+        assertFalse(emptyList<Task>().needsReminderPage(waiting))
+    }
+    @Test fun largeDismissControlRequiresDeliberateSwipe() {
+        assertFalse(dismissedBySwipe(0f, 300f))
+        assertFalse(dismissedBySwipe(70f, 300f))
+        assertTrue(dismissedBySwipe(245f, 300f))
+    }
 }

@@ -31,6 +31,8 @@ class Engine : Application() {
     val main = Handler(Looper.getMainLooper())
     val alarms by lazy { getSystemService(AlarmManager::class.java) }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
+    var ringVisible = false
+    var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
     var mute: (() -> Unit)? = null
     var config by mutableStateOf(Config())
@@ -95,7 +97,7 @@ class Engine : Application() {
         val recent = saved("history:").sortedByDescending { it.end - it.duration }.take(20)
         main.post { templates = library; history = recent }
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
-        main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
+        main.post { tasks = rows; loaded = true; if (rows.any { it.ringing }) stopPreview() }
         runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }
         notifyTasks(rows)
     }

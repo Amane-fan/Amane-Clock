@@ -15,22 +15,35 @@ fun Checks(engine: Engine) {
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
         Button({ permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许提醒通知") }
     }
+    var refresh by remember { mutableIntStateOf(0) }
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var expanded by remember { mutableStateOf(false) }
-    val checks = buildList {
+    val checks = remember(refresh) { buildList {
         if (!engine.exact()) add("无法准时调度，提醒可能延迟" to Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-        if (!engine.notices.areNotificationsEnabled() || engine.notices.getNotificationChannel("due").importance == 0)
+        if (!engine.notices.areNotificationsEnabled())
             add("通知受限" to Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        else if (engine.notices.getNotificationChannel("due").importance < android.app.NotificationManager.IMPORTANCE_HIGH)
+            add("到期通知需设为高重要性" to Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
         if (Build.VERSION.SDK_INT >= 34 && !engine.notices.canUseFullScreenIntent())
             add("全屏受限" to Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
         if (!engine.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(engine.packageName))
             add("检查电池限制" to Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-    }
+    } }
     TextButton({ expanded = !expanded }) { Text("提醒权限 · ${checks.size} 项待检查") }
     checks.forEach { (label, action) ->
-        if (expanded || label.startsWith("无法") || label.startsWith("通知")) {
+        if (expanded || action != Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) {
             TextButton({
                 val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 when (action) {
+                    Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS -> intent
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, engine.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, "due")
                     Settings.ACTION_APP_NOTIFICATION_SETTINGS -> intent.putExtra(Settings.EXTRA_APP_PACKAGE, engine.packageName)
                     Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS -> Unit
                     else -> intent.data = Uri.parse("package:${engine.packageName}")
@@ -42,6 +55,13 @@ fun Checks(engine: Engine) {
     if (expanded) Text("vivo 待核对 · 请在设置搜索自启动、后台耗电管理，允许天音自启动和后台高耗电。")
     var history by remember { mutableStateOf(false) }
     if (expanded) {
+        Text("若熄屏只亮屏，可选授予「显示在其他应用上层」，用于补开仍在响铃的页面。不会解除屏幕锁。vivo 还需核对后台弹出界面和锁屏通知权限。")
+        val allowed = remember(refresh) { Settings.canDrawOverlays(engine) }
+        TextButton({
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${engine.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { engine.startActivity(intent) }.onFailure { engine.warning = "请在设置中搜索悬浮窗权限" }
+        }) { Text(if (allowed) "锁屏与解锁补开已授权 · 管理" else "可选 · 允许锁屏与解锁补开") }
         Migration(engine)
         TextButton({ history = !history; engine.submit { refreshLogs() } }) { Text("七天响铃记录") }
         if (history) engine.logs.forEach {

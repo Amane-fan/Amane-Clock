@@ -80,12 +80,7 @@ fun Home(model: ClockModel) {
     }
     val alerts = model.engine.tasks.filter { it.ringing }
     if (alerts.isNotEmpty()) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding().padding(24.dp)) {
-                Text("时间到了", fontSize = 32.sp)
-                Alerts(model, alerts)
-            }
-        }
+        Alerts(model, alerts)
         return
     }
     Scaffold(bottomBar = {
@@ -154,37 +149,27 @@ abstract class ReminderActivity : ComponentActivity() {
 }
 
 class RingActivity : ReminderActivity() {
+    override fun onResume() {
+        super.onResume()
+        (application as Engine).ringVisible = true
+    }
+    override fun onPause() {
+        (application as Engine).ringVisible = false
+        super.onPause()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val model = ClockModel(application as Engine)
         setContent {
             val rows = model.engine.tasks.filter { it.ringing }
-            LaunchedEffect(rows) { if (rows.isEmpty()) finish() }
-            Sakura(model.engine.config) { Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.systemBarsPadding().padding(24.dp)) {
-                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.amane), null, Modifier.size(104.dp))
-                    Text("时间到了", fontSize = 32.sp)
-                    Alerts(model, rows)
-                }
-                }
+            val loaded = model.engine.loaded
+            LaunchedEffect(rows, loaded) { if (rows.shouldClosePage(loaded)) finish() }
+            Sakura(model.engine.config) {
+                if (rows.isNotEmpty()) Alerts(model, rows)
             }
-        }
-    }
-}
-
-@Composable
-fun Alerts(model: ClockModel, rows: List<Task>) {
-    LazyColumn(Modifier.heightIn(max = 540.dp)) {
-        items(rows.size, key = { rows[it].token }) { i ->
-            val t = rows[i]
-            var slide by remember { mutableFloatStateOf(0f) }
-            Text(t.name, style = MaterialTheme.typography.titleLarge)
-            Button({ model.act(t, "later") }) { Text("贪睡 ${t.snoozeMinutes} 分钟") }
-            Text("向右滑动关闭")
-            Slider(slide, { slide = it }, onValueChangeFinished = {
-                if (slide > 0.86f) model.act(t, "stop")
-                slide = 0f
-            })
         }
     }
 }

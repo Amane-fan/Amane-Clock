@@ -8,6 +8,28 @@ import android.os.*
 
 class RingService : Service() {
     private val engine get() = application as Engine
+    private val waiting = mutableSetOf<String>()
+    private val unlock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) {
+                showPendingPage()
+                waiting.clear()
+            }
+        }
+    }
+    private fun showPendingPage() {
+        if (!engine.tasks.needsReminderPage(waiting) || engine.ringVisible) return
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            runCatching { startActivity(engine.reminderIntent()) }
+                .onFailure { engine.warning = "系统限制后台跳转，请从提醒通知进入" }
+        }
+    }
+    override fun onCreate() {
+        super.onCreate()
+        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlock, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(unlock, filter)
+    }
     private val expiry = Handler(Looper.getMainLooper())
     private val guard by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Amane:Reminder")
@@ -26,6 +48,10 @@ class RingService : Service() {
         // 保证纯振动时的限时结束也能在熄屏后执行。
         guard.acquire(61 * 60 * 1000L)
         expiry.removeCallbacksAndMessages(null)
+        waiting.retainAll(rows.map { it.token }.toSet())
+        waiting.addAll(rows.lockedReminders(intent?.getBooleanExtra("locked", false) == true))
+        // 先让系统全屏通知接管。仅在用户授权且仍未显示时补开页面。
+        if (waiting.isNotEmpty()) expiry.postDelayed({ showPendingPage() }, 1200)
         rows.filter { it.limitMs() != Long.MAX_VALUE }.forEach { t ->
             expiry.postDelayed({ engine.submit { handle("timeout/${t.id}/${t.token}") } },
                 (t.triggered + t.limitMs() - SystemClock.elapsedRealtime()).coerceAtLeast(0))
@@ -46,6 +72,7 @@ class RingService : Service() {
         return START_STICKY
     }
     override fun onDestroy() {
+        unregisterReceiver(unlock)
         expiry.removeCallbacksAndMessages(null)
         if (guard.isHeld) guard.release()
         engine.mute = null

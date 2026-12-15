@@ -50,6 +50,16 @@ fun List<Task>.target(op: String, id: String, token: String) = firstOrNull {
     }
 }
 
+fun dismissedBySwipe(distance: Float, travel: Float) = travel > 0 && distance >= travel * .75f
+
+fun List<Task>.lockedReminders(locked: Boolean) =
+    filter { locked && it.ringing }.map { it.token }.toSet()
+
+fun List<Task>.needsReminderPage(waiting: Set<String>) =
+    any { it.ringing && it.token in waiting }
+
+fun List<Task>.shouldClosePage(loaded: Boolean) = loaded && none { it.ringing }
+
 fun List<Task>.nextAlarm() = filter { it.hourMinute != null && it.enabled && !it.ringing }.minByOrNull { it.end }
 
 fun List<Task>.merged() = minWith(compareBy<Task>({ it.end }, { it.id }))
@@ -61,6 +71,10 @@ fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume
     "plus" to "+1 分钟", "cancel" to "取消")
 
 enum class Output { VIBRATE, HEADSET, SPEAKER }
+
+// 有耳机时开始的试听，即使中途断开也不得自动转到扬声器。
+fun Task.previewTone(uri: String, headphonesConnected: Boolean) =
+    copy(tone = uri, privateOnly = privateOnly || headphonesConnected)
 
 fun Task.output(volume: Int, headset: Boolean) = when {
     volume == 0 -> Output.VIBRATE

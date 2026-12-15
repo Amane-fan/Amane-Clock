@@ -58,23 +58,15 @@ fun Tone(model: ClockModel, now: Long) {
             model.selectedTone = uri.toString()
         }.onFailure { engine.warning = "无法保留访问权限，请重新选择" }
     }
-    val system = rememberLauncherForActivityResult(StartActivityForResult()) {
-        it.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)?.let { uri ->
-            model.selectedTone = uri.toString()
-        }
-    }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) TonePicker(model) { choosing = false }
     DisposableEffect(Unit) { onDispose { engine.stopPreview() } }
     Row {
-        TextButton({ system.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-            .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)) }) { Text("系统铃声") }
+        TextButton({ engine.stopPreview(); choosing = true }) { Text("系统铃声") }
         TextButton({ local.launch(arrayOf("audio/*")) }) { Text("本地音频") }
         TextButton({
             if (engine.preview != null) engine.stopPreview()
-            else if (engine.tasks.none { it.ringing }) {
-                engine.preview = Sound(engine, model.draft()).also { it.start() }
-                engine.main.postDelayed(engine.previewTimeout, 15000)
-            }
+            else model.preview(model.selectedTone ?: engine.config.tone)
         }) { Text(if (engine.preview == null) "立即试听" else "停止试听") }
     }
 }

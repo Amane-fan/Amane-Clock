@@ -1,4 +1,4 @@
-# 天音时钟 · Amane Clock 1.0.0
+# 天音时钟 · Amane Clock 1.0.1
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
@@ -8,6 +8,14 @@
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
+
+## 1.0.1 选铃和锁屏
+
+「系统铃声」在应用内列出系统闹钟声音。点选不会播放，点「试听」才会启动媒体播放器，点「使用铃声」确认。已识别耳机时开始试听，断开后只振动。若需要避免在无耳机时主动外放，请预先开启「仅耳机响铃」。
+
+全屏提醒依赖通知、到期通知的重要性、锁屏显示和全屏权限。若熄屏时仍只亮屏，展开「提醒权限」，在 vivo 上核对后台弹出界面权限。可选启用「允许锁屏与解锁补开」，跳转至系统“显示在其他应用上层”设置后选择 Amane Clock。此权限范围较广，应用仅用它尝试补开锁屏时到期且仍在响铃的页面，不绘制悬浮窗，也不解锁设备。系统仍可能拦截跳转，可点到期通知打开页面或用通知操作。
+
+响铃页向右拖动底部关闭条即可结束本次提醒。轻点关闭条不会关闭。多项同时到期时上下滚动查看。
 
 ## 首次午休
 
