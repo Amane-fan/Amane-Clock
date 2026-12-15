@@ -63,6 +63,21 @@ class Engine : Application() {
         runCatching { work() }.onFailure { main.post { warning = "操作失败：${it.message}" } }
     }
 
+    var logs by mutableStateOf(emptyList<RingRecord>())
+    fun record(t: Task, change: (RingRecord) -> RingRecord) {
+        val key = "log:" + t.token
+        val previous = db.records().all().find { it.id == key }?.let { json.fromJson(it.data, RingRecord::class.java) }
+        val updated = change(previous ?: RingRecord(t.name, t.end, System.currentTimeMillis()))
+        db.records().put(Entry(key, json.toJson(updated)))
+    }
+    fun refreshLogs() {
+        val recent = db.records().all().filter { it.id.startsWith("log:") }.mapNotNull {
+            val log = json.fromJson(it.data, RingRecord::class.java)
+            if (log.visible(System.currentTimeMillis())) log else { db.records().remove(it.id); null }
+        }.sortedByDescending { it.actual }
+        main.post { logs = recent }
+    }
+
     var templates by mutableStateOf(emptyList<Task>())
     var history by mutableStateOf(emptyList<Task>())
     fun saved(prefix: String) = db.records().all().filter { it.id.startsWith(prefix) }
@@ -75,6 +90,7 @@ class Engine : Application() {
     }
     fun read() = db.records().all().filterNot { ":" in it.id }.map { json.fromJson(it.data, Task::class.java) }
     fun publish() {
+        refreshLogs()
         val library = saved("template:")
         val recent = saved("history:").sortedByDescending { it.end - it.duration }.take(20)
         main.post { templates = library; history = recent }
@@ -187,12 +203,17 @@ class Engine : Application() {
             if (op == "cancel") db.records().remove(id)
             else save(task.adjust(op, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
         }
+        val finish = mapOf("stop" to "关闭", "later" to "贪睡", "timeout" to "超时", "once" to "播放结束")[op]
+        if (finish != null && task.ringing) record(task) { it.copy(finish = finish) }
         when (op) {
             "due" -> {
                 val now = SystemClock.elapsedRealtime()
                 if (task.deliver(token, now) == null) return
                 db.runInTransaction {
-                    read().mapNotNull { it.deliver(it.token, now) }.forEach { save(it) }
+                    read().mapNotNull { it.deliver(it.token, now) }.forEach { t ->
+                        record(t) { it }
+                        save(t)
+                    }
                 }
             }
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))

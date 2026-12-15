@@ -89,4 +89,9 @@ class ClockTest {
         val t = countdown("早", 1000, 0, 0).copy(hourMinute = 300)
         assertEquals("晚", listOf(t.copy(enabled = false), t.copy(name = "晚", end = 4000)).nextAlarm()?.name)
     }
+    @Test fun recordRetentionEndsAfterSevenDays() {
+        val record = RingRecord("午休", 900, 1000)
+        assertTrue(record.visible(604801000))
+        assertFalse(record.visible(604801001))
+    }
 }

@@ -1,5 +1,10 @@
 package com.amane.clock
 
+data class RingRecord(val name: String, val planned: Long, val actual: Long,
+                      val result: String = "输出未确认", val finish: String = "未结束") {
+    fun visible(now: Long) = now - actual <= 604800000L
+}
+
 fun List<Task>.nextAlarm() = filter { it.hourMinute != null && it.enabled && !it.ringing }.minByOrNull { it.end }
 
 fun List<Task>.merged() = minWith(compareBy<Task>({ it.end }, { it.id }))

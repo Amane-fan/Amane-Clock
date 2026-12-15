@@ -34,5 +34,13 @@ fun Checks(engine: Engine) {
         }
     }
     if (expanded) Text("vivo 待核对 · 请在设置搜索自启动、后台耗电管理，允许天音自启动和后台高耗电。")
+    var history by remember { mutableStateOf(false) }
+    if (expanded) {
+        TextButton({ history = !history; engine.submit { refreshLogs() } }) { Text("七天响铃记录") }
+        if (history) engine.logs.forEach {
+            val format = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
+            Text("${it.name} · 计划 ${format.format(it.planned)} · 触发 ${format.format(it.actual)}\n${it.result} · ${it.finish}")
+        }
+    }
     if (engine.warning.isNotEmpty()) Text(engine.warning)
 }

@@ -85,9 +85,23 @@ class Sound(val engine: Engine, val task: Task) {
         })
     }
     private fun volume() = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    private fun report(message: String) {
+        if (!task.ringing) return
+        engine.submit {
+            read().filter { it.ringing }.forEach { t ->
+                record(t) { it.copy(result = it.result + " → " + message) }
+            }
+            refreshLogs()
+        }
+    }
     private fun buzz() {
         if (!buzzing) {
             buzzing = true
+            report("请求振动：" + when {
+                volume() == 0 -> "媒体静音"
+                task.vibration -> "常规振动"
+                else -> "路由或播放不可用"
+            })
             vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0))
         }
     }
@@ -150,6 +164,7 @@ class Sound(val engine: Engine, val task: Task) {
                                 p.seekTo(0)
                                 p.setVolume(1f, 1f)
                                 engine.outputInfo = "已确认路由 · ${device.productName}"
+                                report("路由 ${device.productName}，已请求播放，听感未知")
                                 audible = true
                             } else failed()
                         }
@@ -162,6 +177,7 @@ class Sound(val engine: Engine, val task: Task) {
 
     private fun failed() {
         fallback()
+        report("播放或路由失败")
         engine.warning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
         if (!retry) {
             retry = true

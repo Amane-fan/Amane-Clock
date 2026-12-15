@@ -1,6 +1,7 @@
 package com.amane.clock
 
 import android.content.*
+import androidx.compose.ui.Modifier
 import android.media.*
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
