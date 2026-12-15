@@ -101,4 +101,9 @@ class ClockTest {
         assertFalse(backup.copy(version = 2).valid())
         assertTrue(backup.valid())
     }
+    @Test fun blackThemeOverridesSystemLight() {
+        assertTrue(Config(theme = "black").dark(false))
+        assertFalse(Config(theme = "light").dark(true))
+        assertTrue(Config().dark(true))
+    }
 }

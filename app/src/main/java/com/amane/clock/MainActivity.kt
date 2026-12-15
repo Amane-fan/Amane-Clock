@@ -42,9 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(lightColorScheme(primary = Color(0xffC5678B),
-                background = Color(0xffFFF8FA), onBackground = Color(0xff352F33),
-                secondaryContainer = Color(0xffF5C7D9))) {
+            Sakura(model.engine.config) {
                 Home(model)
             }
         }
@@ -78,7 +76,7 @@ fun Home(model: ClockModel) {
         LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text("天音  ·  Amane Clock", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleLarge) }
+            item { Branding(model.engine, model.engine.tasks.timers().isEmpty()) }
             item { Checks(model.engine) }
             if (tab == 0) item {
                 val timers = model.engine.tasks.timers()
@@ -137,10 +135,12 @@ class RingActivity : ComponentActivity() {
         setContent {
             val rows = model.engine.tasks.filter { it.ringing }
             LaunchedEffect(rows) { if (rows.isEmpty()) finish() }
-            Surface(Modifier.fillMaxSize(), color = Color(0xffFFF8FA)) {
+            Sakura(model.engine.config) { Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.systemBarsPadding().padding(24.dp)) {
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.amane), null, Modifier.size(104.dp))
                     Text("时间到了", fontSize = 32.sp)
                     Alerts(model, rows)
+                }
                 }
             }
         }

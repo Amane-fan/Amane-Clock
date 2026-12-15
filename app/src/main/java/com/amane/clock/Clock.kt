@@ -1,6 +1,9 @@
 package com.amane.clock
 
-data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1)
+data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
+    val theme: String = "system", val color: String = "", val dynamic: Boolean = false) {
+    fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
+}
 
 data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
     fun valid(): Boolean {
