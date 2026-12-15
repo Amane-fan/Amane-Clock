@@ -12,6 +12,9 @@
     <application android:name=".Engine" android:label="Amane Clock" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".RingService" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
         <receiver android:name=".Events" android:exported="false"/>
+        <activity android:name=".RingActivity" android:exported="false" android:showWhenLocked="true"
+            android:turnScreenOn="true" android:launchMode="singleTask" android:excludeFromRecents="true"
+            android:taskAffinity="com.amane.clock.reminder"/>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

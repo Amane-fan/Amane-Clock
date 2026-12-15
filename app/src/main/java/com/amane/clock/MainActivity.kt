@@ -88,9 +88,43 @@ fun Home(model: ClockModel) {
             } else item { Text("暂无闹钟") }
         }
     }
-    if (model.task?.ringing == true) AlertDialog({}, {
-        TextButton({ model.task?.let { model.act(it, "stop") } }) { Text("关闭") }
-    }, title = { Text("时间到了") })
+    val ringing = model.engine.tasks.filter { it.ringing }
+    if (ringing.isNotEmpty()) AlertDialog({}, {}, title = { Text("时间到了") },
+        text = { Alerts(model, ringing) })
+}
+
+class RingActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val model = ClockModel(application as Engine)
+        setContent {
+            val rows = model.engine.tasks.filter { it.ringing }
+            LaunchedEffect(rows) { if (rows.isEmpty()) finish() }
+            Surface(Modifier.fillMaxSize(), color = Color(0xffFFF8FA)) {
+                Column(Modifier.systemBarsPadding().padding(24.dp)) {
+                    Text("时间到了", fontSize = 32.sp)
+                    Alerts(model, rows)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Alerts(model: ClockModel, rows: List<Task>) {
+    LazyColumn(Modifier.heightIn(max = 540.dp)) {
+        items(rows.size, key = { rows[it].token }) { i ->
+            val t = rows[i]
+            var slide by remember { mutableFloatStateOf(0f) }
+            Text(t.name, style = MaterialTheme.typography.titleLarge)
+            Button({ model.act(t, "later") }) { Text("贪睡 5 分钟") }
+            Text("向右滑动关闭")
+            Slider(slide, { slide = it }, onValueChangeFinished = {
+                if (slide > 0.86f) model.act(t, "stop")
+                slide = 0f
+            })
+        }
+    }
 }
 
 fun timeText(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())

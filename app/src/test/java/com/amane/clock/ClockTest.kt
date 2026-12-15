@@ -29,4 +29,11 @@ class ClockTest {
         val task = countdown("午休", 1, 0, 1).copy(tone = "content://music/1")
         assertEquals("content://music/1", task.deliver(task.token, 1)!!.tone)
     }
+    @Test fun snoozeRejectsOldDismissal() {
+        val t = countdown("午休", 1000, 0, 0).tick(1000)
+        val later = t.snooze(1200, 1500)
+        assertEquals(300000L, later.left(1200))
+        assertNotEquals(t.token, later.token)
+        assertFalse(later.ringing)
+    }
 }

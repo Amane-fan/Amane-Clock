@@ -13,6 +13,8 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
                 val ringing: Boolean = false,
                 val id: String = unique(), val token: String = unique(),
                 val triggered: Long = 0, val privateOnly: Boolean = false, val tone: String = "") {
+    fun snooze(now: Long, wall: Long) = copy(deadline = now + 300000, end = wall + 300000,
+        token = unique(), ringing = false, triggered = 0, duration = 300000)
     fun deliver(event: String, now: Long) =
         if (token == event && !ringing && now >= deadline) tick(now).copy(triggered = now) else null
     fun left(now: Long) = (deadline - now).coerceAtLeast(0)

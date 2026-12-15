@@ -79,9 +79,11 @@ class Engine : Application() {
 
     fun alert(rows: List<Task>): Notification {
         val t = rows.first()
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, RingActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "due").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("时间到了 · ${t.name}").setContentText(rows.joinToString { it.name })
+            .setFullScreenIntent(open, true).setOnlyAlertOnce(true)
+            .addAction(0, "贪睡", action(t, "later"))
             .setContentIntent(open).setOngoing(true).setCategory(Notification.CATEGORY_ALARM)
             .addAction(0, "关闭", action(t, "stop")).build()
     }
@@ -107,6 +109,7 @@ class Engine : Application() {
         val task = read().find { it.id == id && it.token == token } ?: return
         when (op) {
             "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
+            "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
             "stop" -> if (task.ringing) db.records().remove(id)
         }
         publish()
