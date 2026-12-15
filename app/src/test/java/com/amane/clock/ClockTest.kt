@@ -25,4 +25,8 @@ class ClockTest {
         assertEquals(Output.VIBRATE, t.output(5, false))
         assertEquals(Output.HEADSET, t.output(5, true))
     }
+    @Test fun selectionSurvivesDelivery() {
+        val task = countdown("午休", 1, 0, 1).copy(tone = "content://music/1")
+        assertEquals("content://music/1", task.deliver(task.token, 1)!!.tone)
+    }
 }

@@ -84,6 +84,7 @@ class Sound(val engine: Engine, val task: Task) {
     private fun silence() {
         player?.release()
         player = null
+        engine.outputInfo = "尚未确认输出"
         audible = false
         target = -1
     }
@@ -113,7 +114,8 @@ class Sound(val engine: Engine, val task: Task) {
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             p.setVolume(0f, 0f)
-            p.setDataSource(engine, android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
+            p.setDataSource(engine, if (task.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
+                else android.net.Uri.parse(task.tone))
             p.isLooping = true
             p.setOnErrorListener { _, _, _ -> if (player === p) failed(); true }
             p.setOnPreparedListener {
@@ -131,6 +133,7 @@ class Sound(val engine: Engine, val task: Task) {
                             if (p.routedDevice?.id == target && volume() > 0 && p.isPlaying) {
                                 p.seekTo(0)
                                 p.setVolume(1f, 1f)
+                                engine.outputInfo = "已确认路由 · ${device.productName}"
                                 audible = true
                             } else failed()
                         }
@@ -143,6 +146,7 @@ class Sound(val engine: Engine, val task: Task) {
 
     private fun failed() {
         fallback()
+        engine.warning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
         if (!retry) {
             retry = true
             handler.postDelayed({ choose() }, 400)

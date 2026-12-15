@@ -6,6 +6,7 @@ import android.os.*
 import androidx.compose.runtime.*
 import androidx.room.*
 import com.google.gson.Gson
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.Executors
 
 @Entity
@@ -31,12 +32,25 @@ class Engine : Application() {
     val alarms by lazy { getSystemService(AlarmManager::class.java) }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
     var tasks by mutableStateOf(emptyList<Task>())
+    var config by mutableStateOf(Config())
+    var outputInfo by mutableStateOf("尚未确认输出")
+    var preview by mutableStateOf<Sound?>(null)
+    val previewTimeout = Runnable { stopPreview() }
+    fun stopPreview() {
+        main.removeCallbacks(previewTimeout)
+        preview?.close()
+        preview = null
+    }
     var warning by mutableStateOf("")
     override fun onCreate() {
         super.onCreate()
         notices.createNotificationChannel(NotificationChannel("due", "到期提醒",
             NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
-        submit { publish() }
+        submit {
+            publish()
+            val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
+            if (saved != null) main.post { config = json.fromJson(saved, Config::class.java) }
+        }
     }
 
     fun submit(work: Engine.() -> Unit) = worker.execute {
@@ -46,7 +60,7 @@ class Engine : Application() {
     fun read() = db.records().all().map { json.fromJson(it.data, Task::class.java) }
     fun publish() {
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
-        main.post { tasks = rows }
+        main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
         val ringing = rows.filter { it.ringing }
         val service = Intent(this, RingService::class.java)
         if (ringing.isEmpty()) {

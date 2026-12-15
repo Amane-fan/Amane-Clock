@@ -23,8 +23,10 @@ class ClockModel(val engine: Engine) : ViewModel() {
     val task get() = engine.tasks.firstOrNull()
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     var privateOnly by mutableStateOf(false)
+    fun draft() = countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())
+        .copy(privateOnly = privateOnly, tone = engine.config.tone)
     fun start() {
-        engine.submit { save(countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis()).copy(privateOnly = privateOnly)); publish() }
+        engine.submit { save(draft()); publish() }
     }
 }
 
@@ -81,6 +83,7 @@ fun Home(model: ClockModel) {
                             bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
                     })
                 }
+                Tone(model, now)
                 Button({ model.start() }) { Text("开始 10 秒") }
             } else item { Text("暂无闹钟") }
         }
