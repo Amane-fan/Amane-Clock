@@ -9,7 +9,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.Executors
 
-@Entity
+@androidx.room.Entity
 data class Entry(@PrimaryKey val id: String, val data: String)
 
 @Dao
@@ -80,6 +80,7 @@ class Engine : Application() {
         main.post { templates = library; history = recent }
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview() }
+        updateWidgets(rows, library)
         val timers = rows.timers()
         notices.activeNotifications.filter { it.id == 2 && timers.none { t -> t.id == it.tag } }
             .forEach { notices.cancel(it.tag, 2) }
@@ -163,6 +164,16 @@ class Engine : Application() {
     }
 
     fun handle(command: String) {
+        if (command.startsWith("widget/")) {
+            val (_, widget, selected) = command.split("/")
+            db.records().put(Entry("widget:$widget", selected))
+            publish()
+            return
+        }
+        if (command.startsWith("launch/")) {
+            saved("template:").find { it.id == command.substringAfter("/") }?.let { begin(it) }
+            return
+        }
         if (command == Intent.ACTION_BOOT_COMPLETED) return
         if (!command.contains("/")) {
             recover(false)

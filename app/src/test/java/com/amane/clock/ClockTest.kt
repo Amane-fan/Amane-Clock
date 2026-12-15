@@ -85,4 +85,8 @@ class ClockTest {
         assertNotEquals(template.id, started.id)
         assertTrue(started.privateOnly)
     }
+    @Test fun widgetSkipsDisabledAlarm() {
+        val t = countdown("早", 1000, 0, 0).copy(hourMinute = 300)
+        assertEquals("晚", listOf(t.copy(enabled = false), t.copy(name = "晚", end = 4000)).nextAlarm()?.name)
+    }
 }

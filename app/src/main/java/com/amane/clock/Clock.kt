@@ -1,5 +1,7 @@
 package com.amane.clock
 
+fun List<Task>.nextAlarm() = filter { it.hourMinute != null && it.enabled && !it.ringing }.minByOrNull { it.end }
+
 fun List<Task>.merged() = minWith(compareBy<Task>({ it.end }, { it.id }))
     .copy(privateOnly = any { it.privateOnly }, vibration = any { it.vibration })
 
