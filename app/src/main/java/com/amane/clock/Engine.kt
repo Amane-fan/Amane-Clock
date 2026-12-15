@@ -140,7 +140,13 @@ class Engine : Application() {
             else save(task.adjust(op, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
         }
         when (op) {
-            "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
+            "due" -> {
+                val now = SystemClock.elapsedRealtime()
+                if (task.deliver(token, now) == null) return
+                db.runInTransaction {
+                    read().mapNotNull { it.deliver(it.token, now) }.forEach { save(it) }
+                }
+            }
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
             "stop", "timeout", "once" -> if (task.ringing) {
                 if (task.hourMinute == null) db.records().remove(id)

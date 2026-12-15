@@ -65,4 +65,11 @@ class ClockTest {
         assertEquals(300000L, a.copy(hourMinute = 500).limitMs())
         assertEquals(120000L, a.copy(snoozeMinutes = 2).snooze(0, 0).end)
     }
+    @Test fun mixedBatchRequiresHeadphones() {
+        val a = countdown("A", 10, 0, 0).copy(id = "a", tone = "a").tick(10)
+        val b = a.copy(id = "b", privateOnly = true, tone = "b")
+        val lead = listOf(b, a).merged()
+        assertEquals("a", lead.tone)
+        assertEquals(Output.VIBRATE, lead.output(5, false))
+    }
 }

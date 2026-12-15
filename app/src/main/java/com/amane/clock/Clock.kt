@@ -1,5 +1,8 @@
 package com.amane.clock
 
+fun List<Task>.merged() = minWith(compareBy<Task>({ it.end }, { it.id }))
+    .copy(privateOnly = any { it.privateOnly }, vibration = any { it.vibration })
+
 fun List<Task>.timers() = filter { !it.ringing && it.hourMinute == null }
 
 fun Task.actions() = listOf(if (paused == null) "pause" to "暂停" else "resume" to "继续",

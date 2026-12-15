@@ -24,7 +24,7 @@ class RingService : Service() {
                 (t.triggered + t.limitMs() - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         }
         engine.mute = { audio?.close(); audio = null }
-        val task = rows.first()
+        val task = rows.merged()
         if (audio?.task != task) {
             audio?.close()
             audio = Sound(engine, task).apply { start() }
