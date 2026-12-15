@@ -36,6 +36,7 @@ fun Checks(engine: Engine) {
     if (expanded) Text("vivo 待核对 · 请在设置搜索自启动、后台耗电管理，允许天音自启动和后台高耗电。")
     var history by remember { mutableStateOf(false) }
     if (expanded) {
+        Migration(engine)
         TextButton({ history = !history; engine.submit { refreshLogs() } }) { Text("七天响铃记录") }
         if (history) engine.logs.forEach {
             val format = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)

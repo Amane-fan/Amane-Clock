@@ -94,4 +94,11 @@ class ClockTest {
         assertTrue(record.visible(604801000))
         assertFalse(record.visible(604801001))
     }
+    @Test fun backupExcludesLiveTimerAndRejectsUnknownVersion() {
+        val t = countdown("学习", 5000, 0, 0)
+        val backup = backupOf(listOf(t, t.copy(hourMinute = 10)), listOf(t), Config())
+        assertEquals(1, backup.alarms.size)
+        assertFalse(backup.copy(version = 2).valid())
+        assertTrue(backup.valid())
+    }
 }

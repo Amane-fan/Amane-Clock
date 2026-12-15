@@ -1,5 +1,26 @@
 package com.amane.clock
 
+data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1)
+
+data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
+    fun valid(): Boolean {
+        val all = alarms + templates
+        return version == 1 && preferences.quick in 1..86399000 &&
+            preferences.key in listOf("volume", "stop", "later", "mute") &&
+            alarms.all { it.hourMinute != null && it.hourMinute in 0..1439 } &&
+            templates.all { it.hourMinute == null && it.duration in 1..86399000 } &&
+            listOf(alarms, templates).all { rows -> rows.distinctBy { it.id }.size == rows.size } && all.all { t ->
+                t.name.isNotBlank() && t.days.all { it in '1'..'7' } && t.minutes in -2..60 &&
+                    t.snoozeMinutes in 1..30 && !t.ringing && t.paused == null &&
+                    t.id.matches(Regex("[a-f0-9-]{36}")) && (t.tone.isEmpty() || t.tone.startsWith("content://"))
+            }
+    }
+}
+
+fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(1,
+    tasks.filter { it.hourMinute != null }.map { it.copy(ringing = false, triggered = 0,
+        deadline = 0, end = 0, snoozed = false) }, templates, config.copy(boot = -1))
+
 data class RingRecord(val name: String, val planned: Long, val actual: Long,
                       val result: String = "输出未确认", val finish: String = "未结束") {
     fun visible(now: Long) = now - actual <= 604800000L
