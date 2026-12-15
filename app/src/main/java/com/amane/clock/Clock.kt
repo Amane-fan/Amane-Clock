@@ -5,13 +5,14 @@ enum class Output { VIBRATE, HEADSET, SPEAKER }
 fun Task.output(volume: Int, headset: Boolean) = when {
     volume == 0 -> Output.VIBRATE
     headset -> Output.HEADSET
+    privateOnly -> Output.VIBRATE
     else -> Output.SPEAKER
 }
 
 data class Task(val name: String, val duration: Long, val deadline: Long, val end: Long,
                 val ringing: Boolean = false,
                 val id: String = unique(), val token: String = unique(),
-                val triggered: Long = 0) {
+                val triggered: Long = 0, val privateOnly: Boolean = false) {
     fun deliver(event: String, now: Long) =
         if (token == event && !ringing && now >= deadline) tick(now).copy(triggered = now) else null
     fun left(now: Long) = (deadline - now).coerceAtLeast(0)

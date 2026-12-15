@@ -22,8 +22,9 @@ import java.time.format.DateTimeFormatter
 class ClockModel(val engine: Engine) : ViewModel() {
     val task get() = engine.tasks.firstOrNull()
     fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
+    var privateOnly by mutableStateOf(false)
     fun start() {
-        engine.submit { save(countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())); publish() }
+        engine.submit { save(countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis()).copy(privateOnly = privateOnly)); publish() }
     }
 }
 
@@ -43,6 +44,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun Home(model: ClockModel) {
+    val bluetooth = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    if (android.os.Build.VERSION.SDK_INT >= 31 && model.engine.checkSelfPermission(
+        android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        LaunchedEffect(Unit) { bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+    }
     var tab by remember { mutableIntStateOf(0) }
     var now by remember { mutableLongStateOf(elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -66,6 +73,14 @@ fun Home(model: ClockModel) {
             item { Checks(model.engine) }
             if (tab == 0) item {
                 model.task?.let { Dial(it, now) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("仅耳机响铃  ")
+                    Switch(model.privateOnly, {
+                        model.privateOnly = it
+                        if (it && android.os.Build.VERSION.SDK_INT >= 31)
+                            bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    })
+                }
                 Button({ model.start() }) { Text("开始 10 秒") }
             } else item { Text("暂无闹钟") }
         }

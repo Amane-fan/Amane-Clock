@@ -20,4 +20,9 @@ class ClockTest {
     @Test fun silentMediaForcesVibration() {
         assertEquals(Output.VIBRATE, countdown("午休", 1000, 0, 0).output(0, true))
     }
+    @Test fun privateTimerNeverChoosesSpeaker() {
+        val t = countdown("午休", 1000, 0, 0).copy(privateOnly = true)
+        assertEquals(Output.VIBRATE, t.output(5, false))
+        assertEquals(Output.HEADSET, t.output(5, true))
+    }
 }

@@ -30,8 +30,17 @@ class RingService : Service() {
     }
 }
 
-fun AudioDeviceInfo.headset() = type in listOf(TYPE_WIRED_HEADSET, TYPE_WIRED_HEADPHONES,
-    TYPE_USB_HEADSET, TYPE_BLE_HEADSET, TYPE_BLUETOOTH_A2DP)
+fun AudioDeviceInfo.headset(engine: Engine): Boolean {
+    if (type != TYPE_BLUETOOTH_A2DP) return type in listOf(TYPE_WIRED_HEADSET,
+        TYPE_WIRED_HEADPHONES, TYPE_USB_HEADSET, TYPE_BLE_HEADSET)
+    return runCatching {
+        val adapter = engine.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+        val remote = adapter.getRemoteDevice(address)
+        remote.bluetoothClass?.deviceClass in listOf(
+            android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+            android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET)
+    }.getOrDefault(false)
+}
 
 class Sound(val engine: Engine, val task: Task) {
     private val manager = engine.getSystemService(AudioManager::class.java)
@@ -84,7 +93,11 @@ class Sound(val engine: Engine, val task: Task) {
     }
     private fun choose() {
         val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val headphones = outputs.firstOrNull { it.headset() }
+        val headphones = outputs.firstOrNull { it.headset(engine) }
+        if (headphones == null && outputs.any { it.type == TYPE_BLUETOOTH_A2DP }) {
+            engine.warning = "蓝牙类别不明或是音箱，请授权附近设备并核对耳机。当前仅振动"
+            return fallback()
+        }
         val device = when (task.output(volume(), headphones != null)) {
             Output.VIBRATE -> null
             Output.HEADSET -> headphones
