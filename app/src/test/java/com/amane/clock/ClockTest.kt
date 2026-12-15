@@ -12,4 +12,9 @@ class ClockTest {
         assertTrue(result.ringing)
         assertEquals(result, result.tick(11000))
     }
+    @Test fun duplicateDeliveryIsIgnored() {
+        val task = countdown("午休", 1000, 0, 500)
+        val alert = task.deliver(task.token, 1000)!!
+        assertNull(alert.deliver(task.token, 1001))
+    }
 }

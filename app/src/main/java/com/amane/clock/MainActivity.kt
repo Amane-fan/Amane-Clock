@@ -19,15 +19,16 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-class ClockModel : ViewModel() {
-    var task by mutableStateOf<Task?>(null)
+class ClockModel(val engine: Engine) : ViewModel() {
+    val task get() = engine.tasks.firstOrNull()
+    fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
     fun start() {
-        task = countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())
+        engine.submit { save(countdown("倒计时", 10000, elapsedRealtime(), System.currentTimeMillis())); publish() }
     }
 }
 
 class MainActivity : ComponentActivity() {
-    private val model by viewModels<ClockModel>()
+    private val model by lazy { ClockModel(application as Engine) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -47,7 +48,7 @@ fun Home(model: ClockModel) {
     LaunchedEffect(Unit) {
         while (true) {
             now = elapsedRealtime()
-            model.task = model.task?.tick(now)
+
             delay(200)
         }
     }
@@ -62,6 +63,7 @@ fun Home(model: ClockModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text("天音  ·  Amane Clock", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleLarge) }
+            item { Checks(model.engine) }
             if (tab == 0) item {
                 model.task?.let { Dial(it, now) }
                 Button({ model.start() }) { Text("开始 10 秒") }
@@ -69,7 +71,7 @@ fun Home(model: ClockModel) {
         }
     }
     if (model.task?.ringing == true) AlertDialog({}, {
-        TextButton({ model.task = null }) { Text("关闭") }
+        TextButton({ model.task?.let { model.act(it, "stop") } }) { Text("关闭") }
     }, title = { Text("时间到了") })
 }
 

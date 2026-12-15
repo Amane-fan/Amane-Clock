@@ -1,0 +1,101 @@
+package com.amane.clock
+
+import android.app.*
+import android.content.*
+import android.os.*
+import androidx.compose.runtime.*
+import androidx.room.*
+import com.google.gson.Gson
+import java.util.concurrent.Executors
+
+@Entity
+data class Entry(@PrimaryKey val id: String, val data: String)
+
+@Dao
+interface Records {
+    @Query("SELECT * FROM Entry") fun all(): List<Entry>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(row: Entry)
+    @Query("DELETE FROM Entry WHERE id = :id") fun remove(id: String)
+}
+
+@Database(entities = [Entry::class], version = 1, exportSchema = false)
+abstract class ClockDb : RoomDatabase() {
+    abstract fun records(): Records
+}
+
+class Engine : Application() {
+    val worker = Executors.newSingleThreadExecutor()
+    val db by lazy { Room.databaseBuilder(this, ClockDb::class.java, "clock").build() }
+    val json = Gson()
+    val main = Handler(Looper.getMainLooper())
+    val alarms by lazy { getSystemService(AlarmManager::class.java) }
+    val notices by lazy { getSystemService(NotificationManager::class.java) }
+    var tasks by mutableStateOf(emptyList<Task>())
+    var warning by mutableStateOf("")
+    override fun onCreate() {
+        super.onCreate()
+        notices.createNotificationChannel(NotificationChannel("due", "到期提醒",
+            NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
+        submit { publish() }
+    }
+
+    fun submit(work: Engine.() -> Unit) = worker.execute {
+        runCatching { work() }.onFailure { main.post { warning = "操作失败：${it.message}" } }
+    }
+
+    fun read() = db.records().all().map { json.fromJson(it.data, Task::class.java) }
+    fun publish() {
+        val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
+        main.post { tasks = rows }
+        val ringing = rows.filter { it.ringing }
+        if (ringing.isEmpty()) notices.cancel(1)
+        else notices.notify(1, alert(ringing))
+    }
+
+    fun action(t: Task, op: String) = PendingIntent.getBroadcast(this, 0,
+        Intent(this, Events::class.java).setAction("$op/${t.id}/${t.token}"), PendingIntent.FLAG_IMMUTABLE)
+
+    fun alert(rows: List<Task>): Notification {
+        val t = rows.first()
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "due").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("时间到了 · ${t.name}").setContentText(rows.joinToString { it.name })
+            .setContentIntent(open).setOngoing(true).setCategory(Notification.CATEGORY_ALARM)
+            .addAction(0, "关闭", action(t, "stop")).build()
+    }
+
+    fun exact() = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+    fun save(t: Task) {
+        db.records().put(Entry(t.id, json.toJson(t)))
+        if (!t.ringing) {
+            val event = action(t, "due")
+            val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+            try {
+                if (exact()) alarms.setExactAndAllowWhileIdle(type, t.deadline, event)
+                else alarms.setAndAllowWhileIdle(type, t.deadline, event)
+            } catch (_: SecurityException) {
+                alarms.setAndAllowWhileIdle(type, t.deadline, event)
+                main.post { warning = "缺少精确闹钟权限，提醒可能延迟" }
+            }
+        }
+    }
+
+    fun handle(command: String) {
+        val (op, id, token) = command.split("/")
+        val task = read().find { it.id == id && it.token == token } ?: return
+        when (op) {
+            "due" -> save(task.deliver(token, SystemClock.elapsedRealtime()) ?: return)
+            "stop" -> if (task.ringing) db.records().remove(id)
+        }
+        publish()
+    }
+}
+
+class Events : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        (context.applicationContext as Engine).submit {
+            try { handle(intent.action ?: return@submit) } finally { pending.finish() }
+        }
+    }
+}
