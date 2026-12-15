@@ -17,4 +17,7 @@ class ClockTest {
         val alert = task.deliver(task.token, 1000)!!
         assertNull(alert.deliver(task.token, 1001))
     }
+    @Test fun silentMediaForcesVibration() {
+        assertEquals(Output.VIBRATE, countdown("午休", 1000, 0, 0).output(0, true))
+    }
 }

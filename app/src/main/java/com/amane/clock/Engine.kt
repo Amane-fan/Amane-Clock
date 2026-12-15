@@ -48,8 +48,16 @@ class Engine : Application() {
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows }
         val ringing = rows.filter { it.ringing }
-        if (ringing.isEmpty()) notices.cancel(1)
-        else notices.notify(1, alert(ringing))
+        val service = Intent(this, RingService::class.java)
+        if (ringing.isEmpty()) {
+            stopService(service)
+            notices.cancel(1)
+        } else {
+            notices.notify(1, alert(ringing))
+            runCatching { startForegroundService(service) }.onFailure {
+                main.post { warning = "后台播放受限，请检查权限" }
+            }
+        }
     }
 
     fun action(t: Task, op: String) = PendingIntent.getBroadcast(this, 0,

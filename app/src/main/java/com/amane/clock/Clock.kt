@@ -1,5 +1,13 @@
 package com.amane.clock
 
+enum class Output { VIBRATE, HEADSET, SPEAKER }
+
+fun Task.output(volume: Int, headset: Boolean) = when {
+    volume == 0 -> Output.VIBRATE
+    headset -> Output.HEADSET
+    else -> Output.SPEAKER
+}
+
 data class Task(val name: String, val duration: Long, val deadline: Long, val end: Long,
                 val ringing: Boolean = false,
                 val id: String = unique(), val token: String = unique(),

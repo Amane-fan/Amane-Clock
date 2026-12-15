@@ -1,0 +1,145 @@
+package com.amane.clock
+
+import android.app.Service
+import android.content.*
+import android.media.*
+import android.media.AudioDeviceInfo.*
+import android.os.*
+
+class RingService : Service() {
+    private val engine get() = application as Engine
+    private var audio: Sound? = null
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val rows = engine.tasks.filter { it.ringing }
+        if (rows.isEmpty()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForeground(1, engine.alert(rows))
+        val task = rows.first()
+        if (audio?.task != task) {
+            audio?.close()
+            audio = Sound(engine, task).apply { start() }
+        }
+        return START_STICKY
+    }
+    override fun onDestroy() {
+        audio?.close()
+        super.onDestroy()
+    }
+}
+
+fun AudioDeviceInfo.headset() = type in listOf(TYPE_WIRED_HEADSET, TYPE_WIRED_HEADPHONES,
+    TYPE_USB_HEADSET, TYPE_BLE_HEADSET, TYPE_BLUETOOTH_A2DP)
+
+class Sound(val engine: Engine, val task: Task) {
+    private val manager = engine.getSystemService(AudioManager::class.java)
+    private val vibrator = engine.getSystemService(Vibrator::class.java)
+    private var player: MediaPlayer? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var retry = false
+    private var buzzing = false
+    private var target = -1
+    private var audible = false
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            silence()
+            handler.postDelayed({ choose() }, 300)
+        }
+    }
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
+            if (removed.any { it.id == target }) { silence(); choose() }
+        }
+        override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) { choose() }
+    }
+    fun start() {
+        engine.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        manager.registerAudioDeviceCallback(devices, handler)
+        choose()
+        handler.post(object : Runnable {
+            override fun run() {
+                if (volume() == 0) fallback()
+                handler.postDelayed(this, 300)
+            }
+        })
+    }
+    private fun volume() = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    private fun buzz() {
+        if (!buzzing) {
+            buzzing = true
+            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0))
+        }
+    }
+    private fun silence() {
+        player?.release()
+        player = null
+        audible = false
+        target = -1
+    }
+    private fun fallback() {
+        silence()
+        buzz()
+    }
+    private fun choose() {
+        val outputs = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val headphones = outputs.firstOrNull { it.headset() }
+        val device = when (task.output(volume(), headphones != null)) {
+            Output.VIBRATE -> null
+            Output.HEADSET -> headphones
+            Output.SPEAKER -> outputs.firstOrNull { it.type == TYPE_BUILTIN_SPEAKER }
+        } ?: return fallback()
+        if (target == device.id) return
+        silence()
+        target = device.id
+        runCatching {
+            val p = MediaPlayer()
+            player = p
+            p.setWakeMode(engine, PowerManager.PARTIAL_WAKE_LOCK)
+            p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            p.setVolume(0f, 0f)
+            p.setDataSource(engine, android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
+            p.isLooping = true
+            p.setOnErrorListener { _, _, _ -> if (player === p) failed(); true }
+            p.setOnPreparedListener {
+                if (player === p) runCatching {
+                    check(p.setPreferredDevice(device))
+                    p.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener {
+                        if (player === p && audible && p.routedDevice?.id != target) {
+                            silence()
+                            choose()
+                        }
+                    }, handler)
+                    p.start()
+                    handler.postDelayed({
+                        if (player === p) {
+                            if (p.routedDevice?.id == target && volume() > 0 && p.isPlaying) {
+                                p.seekTo(0)
+                                p.setVolume(1f, 1f)
+                                audible = true
+                            } else failed()
+                        }
+                    }, 250)
+                }.onFailure { failed() }
+            }
+            p.prepareAsync()
+        }.onFailure { failed() }
+    }
+
+    private fun failed() {
+        fallback()
+        if (!retry) {
+            retry = true
+            handler.postDelayed({ choose() }, 400)
+        }
+    }
+    fun close() {
+        manager.unregisterAudioDeviceCallback(devices)
+        engine.unregisterReceiver(noisy)
+        handler.removeCallbacksAndMessages(null)
+        silence()
+        if (buzzing) vibrator.cancel()
+    }
+}
