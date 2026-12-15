@@ -30,6 +30,13 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
         -2 -> 60000L
         else -> minutes * 60000L
     }
+    fun restore(wall: Long, elapsed: Long): Task? {
+        if (paused != null || !enabled) return this
+        if (end > wall && !ringing) return copy(deadline = elapsed + end - wall, token = unique())
+        if (hourMinute == null) return null
+        if (days.isEmpty()) return copy(enabled = false, ringing = false, token = unique())
+        return schedule(java.time.Instant.ofEpochMilli(wall).atZone(java.time.ZoneId.systemDefault()), elapsed)
+    }
     fun next(now: java.time.ZonedDateTime): java.time.ZonedDateTime {
         val minutes = requireNotNull(hourMinute)
         return (0L..7L).map { now.toLocalDate().plusDays(it)

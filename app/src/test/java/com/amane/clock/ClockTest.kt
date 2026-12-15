@@ -72,4 +72,10 @@ class ClockTest {
         assertEquals("a", lead.tone)
         assertEquals(Output.VIBRATE, lead.output(5, false))
     }
+    @Test fun bootSkipsMissedAndRebasesFuture() {
+        val task = countdown("学习", 10000, 1000, 10000)
+        assertNull(task.restore(21000, 500))
+        assertEquals(5000L, task.restore(15000, 500)!!.left(500))
+        assertEquals(9000L, task.adjust("pause", 2000, 11000).restore(30000, 1)!!.left(2))
+    }
 }

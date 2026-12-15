@@ -17,7 +17,7 @@ import kotlinx.coroutines.runBlocking
 
 val Context.preferences by preferencesDataStore("preferences")
 val configKey = stringPreferencesKey("config")
-data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume")
+data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1)
 
 fun Engine.configure(value: Config) {
     config = value

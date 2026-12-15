@@ -50,9 +50,12 @@ class Engine : Application() {
         notices.createNotificationChannel(NotificationChannel("due", "到期提醒",
             NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         submit {
-            publish()
             val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
-            if (saved != null) main.post { config = json.fromJson(saved, Config::class.java) }
+            val previous = saved?.let { json.fromJson(it, Config::class.java) } ?: Config()
+            val boot = android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1)
+            if (boot != previous.boot) recover(true)
+            configure(previous.copy(boot = boot))
+            publish()
         }
     }
 
@@ -121,6 +124,21 @@ class Engine : Application() {
         }
     }
 
+    fun recover(reboot: Boolean) {
+        val wall = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
+        read().forEach { task ->
+            alarms.cancel(action(task, "due"))
+            val updated = when {
+                reboot -> task.restore(wall, elapsed)
+                task.ringing || !task.enabled || task.paused != null -> task
+                task.hourMinute != null && !task.snoozed -> task.schedule(java.time.ZonedDateTime.now(), elapsed)
+                else -> task.copy(end = wall + task.left(elapsed))
+            }
+            if (updated == null) db.records().remove(task.id) else save(updated)
+        }
+    }
+
     fun replaceAlarm(old: Task?, updated: Task?) {
         if (old != null) {
             if (read().none { it.token == old.token }) return
@@ -132,6 +150,12 @@ class Engine : Application() {
     }
 
     fun handle(command: String) {
+        if (command == Intent.ACTION_BOOT_COMPLETED) return
+        if (!command.contains("/")) {
+            recover(false)
+            publish()
+            return
+        }
         val (op, id, token) = command.split("/")
         val task = read().find { it.id == id && it.token == token } ?: return
         if (!task.ringing && op in listOf("pause", "resume", "plus", "cancel")) {
