@@ -32,3 +32,20 @@ dependencies {
     implementation 'androidx.datastore:datastore-preferences:1.1.1'
     testImplementation 'junit:junit:4.13.2'
 }
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def name = variant.name
+        def version = variant.outputs.first().versionName
+        def apkDir = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK.INSTANCE)
+        def delivery = tasks.register("deliver${name.capitalize()}Apk", Copy) {
+            from(apkDir) { include '*.apk' }
+            into(rootProject.layout.buildDirectory.dir('delivery'))
+            inputs.property('versionName', version)
+            rename { file -> file.replaceFirst('^app-', "Amane-Clock-${version.get()}-") }
+        }
+        tasks.matching { it.name == "assemble${name.capitalize()}" }.configureEach {
+            dependsOn(delivery)
+        }
+    }
+}
