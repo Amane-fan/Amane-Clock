@@ -29,6 +29,7 @@ fun Alerts(model: ClockModel, rows: List<Task>) {
         }
     }
     val colors = MaterialTheme.colorScheme
+    val current = wallClock().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         BoxWithConstraints(Modifier.safeDrawingPadding()) {
             val single = rows.size == 1
@@ -36,24 +37,23 @@ fun Alerts(model: ClockModel, rows: List<Task>) {
             val artSize = if (single) (maxHeight * .23f).coerceIn(92.dp, 192.dp) else 76.dp
             LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
                 if (!single) item {
                     Text("时间到了 · ${rows.size} 项提醒", style = MaterialTheme.typography.headlineSmall)
                 }
                 items(rows.size, key = { rows[it].token }) { i ->
                     val task = rows[i]
-                    val layout = if (single && !compact) Modifier.fillParentMaxHeight() else Modifier
-                    Column(layout.widthIn(max = 560.dp).fillMaxWidth(),
+                    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceEvenly) {
-                        if (single && !compact) {
+                        if (single || i == 0) {
                             Image(painterResource(R.drawable.amane), null, Modifier.size(artSize))
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(vertical = 12.dp)) {
                             Text(task.name, fontSize = if (single) 30.sp else 23.sp,
                                 textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-                            Text(timeText(task.end).take(5), fontSize = if (single && !compact) 72.sp else 40.sp,
+                            Text(current, fontSize = if (single && !compact) 72.sp else 40.sp,
                                 fontWeight = FontWeight.Medium)
                             Text(if (task.hourMinute == null) "倒计时结束" else "闹钟响铃中",
                                 style = MaterialTheme.typography.titleMedium)

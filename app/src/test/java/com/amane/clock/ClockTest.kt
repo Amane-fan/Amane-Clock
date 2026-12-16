@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClockTest {
+    @Test fun midnightPreviewAndScheduledInstantMatchOnSunday() {
+        val now = java.time.ZonedDateTime.parse("2026-12-20T00:00:00+08:00")
+        val alarm = countdown("周日", 0, 0, 0).copy(hourMinute = 0, days = "7")
+        assertEquals("2026-12-27T00:00+08:00", alarm.next(now).toString())
+        assertEquals(alarm.next(now).toInstant().toEpochMilli(), alarm.schedule(now, 500).end)
+        assertEquals("2026-12-21T00:00+08:00", alarm.copy(days = "1234567").next(now).toString())
+    }
+    @Test fun countdownPreviewCrossesMidnight() {
+        val now = java.time.ZonedDateTime.parse("2026-12-18T23:50:00+08:00")
+        assertEquals("明天 00:20", endLabel(now, 1800))
+    }
+    @Test fun oldQuickIsNotLastStartAndDefaultsStayIndependent() {
+        val old = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"","quick":90000,"key":"volume","boot":-1,"theme":"system","color":"","dynamic":false}}"""
+        val defaults = decodeBackup(old).preferences
+        assertEquals(1800, defaults.lastSeconds)
+        val changed = defaults.copy(timerPrivate = true)
+        val restored = decodeBackup(backupOf(emptyList(), emptyList(), changed).encode()).preferences
+        assertTrue(restored.timerPrivate)
+        assertFalse(restored.alarmPrivate)
+    }
+    @Test fun wheelsWrapWithoutCarrying() {
+        assertEquals(59, wheelValue(-1, 60))
+        assertEquals(0, wheelValue(24, 24))
+    }
     @Test fun shortCountdownEndsOnce() {
         val timer = countdown("午休", 10000, 500, 100000)
         assertEquals(1000L, timer.left(9500))

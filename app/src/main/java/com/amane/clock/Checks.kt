@@ -8,8 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 
 @Composable
-fun Checks(engine: Engine) {
-    if (Build.VERSION.SDK_INT >= 33 && engine.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+fun Checks(engine: Engine, settings: Boolean = true) {
+    if (settings && Build.VERSION.SDK_INT >= 33 && engine.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
         android.content.pm.PackageManager.PERMISSION_GRANTED) {
         val permission = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
@@ -33,12 +33,15 @@ fun Checks(engine: Engine) {
             add("到期通知需设为高重要性" to Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
         if (Build.VERSION.SDK_INT >= 34 && !engine.notices.canUseFullScreenIntent())
             add("全屏受限" to Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-        if (!engine.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(engine.packageName))
+        if (settings && !engine.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(engine.packageName))
             add("检查电池限制" to Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     } }
-    TextButton({ expanded = !expanded }) { Text("提醒权限 · ${checks.size} 项待检查") }
+    if (!settings && checks.isEmpty()) return
+    TextButton({ expanded = !expanded }) {
+        Text(if (checks.isEmpty()) "提醒权限" else "提醒权限 · ${checks.size} 项待检查")
+    }
     checks.forEach { (label, action) ->
-        if (expanded || action != Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) {
+        if (expanded) {
             TextButton({
                 val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 when (action) {
@@ -53,7 +56,7 @@ fun Checks(engine: Engine) {
         }
     }
     if (expanded) Text("vivo 待核对 · 请在设置搜索自启动、后台耗电管理，允许天音自启动和后台高耗电。")
-    var history by remember { mutableStateOf(false) }
+
     if (expanded) {
         Text("若熄屏只亮屏，可选授予「显示在其他应用上层」，用于补开仍在响铃的页面。不会解除屏幕锁。vivo 还需核对后台弹出界面和锁屏通知权限。")
         val allowed = remember(refresh) { Settings.canDrawOverlays(engine) }
@@ -62,7 +65,20 @@ fun Checks(engine: Engine) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { engine.startActivity(intent) }.onFailure { engine.warning = "请在设置中搜索悬浮窗权限" }
         }) { Text(if (allowed) "锁屏与解锁补开已授权 · 管理" else "可选 · 允许锁屏与解锁补开") }
-        Migration(engine)
+    }
+}
+
+@Composable
+fun SettingsPage(engine: Engine) {
+    Header("设置")
+    Appearance(engine)
+    Choices("提醒偏好 · 音量键", mapOf("volume" to "音量", "stop" to "关闭", "later" to "贪睡", "mute" to "停声"),
+        engine.config.key) { engine.configure(engine.config.copy(key = it)) }
+    Checks(engine)
+    Text("数据管理")
+    Migration(engine)
+    var history by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column {
         TextButton({ history = !history; engine.submit { refreshLogs() } }) { Text("七天响铃记录") }
         if (history) engine.logs.forEach {
             val format = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.CHINA)
@@ -83,5 +99,7 @@ fun Checks(engine: Engine) {
             HorizontalDivider()
         }
     }
-    if (engine.warning.isNotEmpty()) Text(engine.warning)
+    var about by remember { mutableStateOf(false) }
+    TextButton({ about = !about }) { Text("关于天音时钟") }
+    if (about) Text("天音时钟 · ${engine.packageManager.getPackageInfo(engine.packageName, 0).versionName} · 本地离线运行")
 }

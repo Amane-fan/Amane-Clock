@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 1、2、3、4、5、38、39、44
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+底部三页、主题、音量键、权限刷新、七天记录、备份与关于已接入。待设备检查权限往返和主题。

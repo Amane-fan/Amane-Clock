@@ -6,7 +6,7 @@
 
 **Blocked by:** 02 主导航与设置中心
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 2、25、26、27、28、29、32
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+按当地时刻排列，最近提醒按启用任务的实际日程计算，支持开关与确认删除。列表操作待测。

@@ -1,7 +1,8 @@
 package com.amane.clock
 
 data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
-    val theme: String = "system", val color: String = "", val dynamic: Boolean = false) {
+    val theme: String = "system", val color: String = "", val dynamic: Boolean = false,
+    val timerPrivate: Boolean = false, val alarmPrivate: Boolean = false, val lastSeconds: Int = 1800) {
     fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
 }
 
@@ -10,6 +11,13 @@ fun Backup.encode(): String = com.google.gson.Gson().toJson(this)
 fun decodeBackup(raw: String): Backup {
     val json = com.google.gson.Gson()
     val tree = com.google.gson.JsonParser.parseString(raw)
+    // 旧版没有这组三个字段，仍严格检查其余字段及新格式完整性。
+    val prefs = tree.asJsonObject.getAsJsonObject("preferences")
+    if (listOf("timerPrivate", "alarmPrivate", "lastSeconds").none { prefs.has(it) }) {
+        prefs.addProperty("timerPrivate", false)
+        prefs.addProperty("alarmPrivate", false)
+        prefs.addProperty("lastSeconds", 1800)
+    }
     val data = json.fromJson(tree, Backup::class.java)
     require(data.valid() && json.toJsonTree(data) == tree) { "无效备份或版本不支持" }
     return data
@@ -18,7 +26,7 @@ fun decodeBackup(raw: String): Backup {
 data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
     fun valid(): Boolean {
         val all = alarms + templates
-        return version == 1 && preferences.quick in 1..86399000 &&
+        return version == 1 && preferences.lastSeconds in 1..86399 && preferences.quick in 1..86399000 &&
             preferences.theme in listOf("system", "light", "dark", "black") &&
             (preferences.color.isEmpty() || preferences.color.matches(Regex("[0-9a-fA-F]{6}"))) &&
             (preferences.tone.isEmpty() || preferences.tone.startsWith("content://")) &&
@@ -177,3 +185,11 @@ fun unique() = java.util.UUID.randomUUID().toString()
 
 fun countdown(name: String, duration: Long, now: Long, wall: Long) =
     Task(name, duration, now + duration, wall + duration)
+
+fun wheelValue(index: Int, count: Int) = Math.floorMod(index, count)
+
+fun endLabel(now: java.time.ZonedDateTime, seconds: Int): String {
+    val end = now.plusSeconds(seconds.toLong())
+    val prefix = if (end.toLocalDate() > now.toLocalDate()) "明天 " else ""
+    return prefix + end.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+}

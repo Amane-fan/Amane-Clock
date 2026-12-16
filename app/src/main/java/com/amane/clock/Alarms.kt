@@ -1,70 +1,110 @@
 package com.amane.clock
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.*
+import java.time.*
+
+private val rules = mapOf("" to "仅一次", "1234567" to "每天", "12345" to "工作日", "67" to "周末")
+private const val week = "一二三四五六日"
+
+private fun rule(days: String): String {
+    val sorted = days.toSortedSet().joinToString("")
+    return rules[sorted] ?: "周" + sorted.map { week[it - '1'] }.joinToString("、")
+}
+
+fun untilAlarm(now: ZonedDateTime, next: ZonedDateTime): String {
+    val minutes = Duration.between(now, next).toMinutes()
+    val left = if (minutes < 1) "不到 1 分钟" else "${minutes / 60} 小时 ${minutes % 60} 分钟"
+    return "周${week[next.dayOfWeek.value - 1]} %02d:%02d · ${left}后响铃".format(next.hour, next.minute)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AlarmList(model: ClockModel) {
+    val engine = model.engine
+    val alarms = engine.tasks.filter { it.hourMinute != null }.sortedBy { it.hourMinute }
+    val add = { model.open(Page.ALARM_EDIT) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+    Header("闹钟") { FilledIconButton(add) { Text("＋", fontSize = 22.sp) } }
+    if (alarms.isEmpty()) {
+        Spacer(Modifier.height(56.dp))
+        Image(painterResource(R.drawable.amane), "天音", Modifier.size(160.dp))
+        Text("还没有闹钟")
+        Button(add) { Text("添加闹钟") }
+        return
+    }
+    val now = wallClock()
+    val next = alarms.nextAlarm()
+    Text(if (next == null) "暂无开启的闹钟" else untilAlarm(now, Instant.ofEpochMilli(next.end).atZone(now.zone)),
+        color = MaterialTheme.colorScheme.primary)
+    alarms.forEach { task ->
+        val minutes = requireNotNull(task.hourMinute)
+        ElevatedCard(Modifier.fillMaxWidth().alpha(if (task.enabled) 1f else .58f)) {
+            Row(Modifier.fillMaxWidth().combinedClickable(
+                onLongClick = { deleting = task },
+                onClick = { model.open(Page.ALARM_EDIT, task) }).padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("%02d:%02d".format(minutes / 60, minutes % 60), fontSize = 36.sp)
+                    Text(task.name + " · " + rule(task.days))
+                }
+                Switch(task.enabled, { engine.submit { replaceAlarm(task, task.copy(enabled = it)) } })
+            }
+        }
+    }
+    deleting?.let { ConfirmDelete(engine, it, { deleting = null }) }
+}
 
 @Composable
-fun Alarms(model: ClockModel, now: Long) {
-    val engine = model.engine
-    var editing by remember { mutableStateOf<Task?>(null) }
-    var minutes by remember { mutableIntStateOf(480) }
-    var days by remember { mutableStateOf("") }
-    var keyboard by remember { mutableStateOf(false) }
-    var input by remember { mutableStateOf("08:00") }
-    var name by remember { mutableStateOf("") }
+fun DeleteAlarm(engine: Engine, task: Task, back: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton({ confirm = true }) { Text("删除") }
+    if (confirm) ConfirmDelete(engine, task, { confirm = false }, back)
+}
 
-    fun formatted(m: Int) = "%02d:%02d".format(m / 60, m % 60)
-    val parsed = runCatching { LocalTime.parse(input, DateTimeFormatter.ISO_LOCAL_TIME).toSecondOfDay() / 60 }.getOrNull()
-    if (keyboard) OutlinedTextField(input, { input = it }, label = { Text("时间 HH:mm") }, isError = parsed == null)
-    else Wheels(minutes * 60, true) { minutes = it / 60 }
-    TextButton({
-        if (keyboard) minutes = parsed ?: minutes else input = formatted(minutes)
-        keyboard = !keyboard
-    }) { Text(if (keyboard) "使用滚轮" else "键盘输入") }
-    OutlinedTextField(name, { name = it.take(32) }, label = { Text("闹钟名称") })
-    Row(androidx.compose.ui.Modifier.horizontalScroll(rememberScrollState())) {
-        mapOf("单次" to "", "每天" to "1234567", "工作日" to "12345", "周末" to "67").forEach { (label, value) ->
-            FilterChip(days.toSet() == value.toSet(), { days = value }, { Text(label) })
-        }
-    }
-    Row(androidx.compose.ui.Modifier.horizontalScroll(rememberScrollState())) {
-        "一二三四五六日".forEachIndexed { i, c ->
-            val day = (i + 1).toString()
-            FilterChip(day in days, { days = if (day in days) days.replace(day, "") else days + day },
-                { Text(c.toString()) })
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("仅耳机响铃")
-        Switch(model.privateOnly, { model.privateOnly = it })
-    }
-    Tone(model, now)
-    Button({
-        val old = editing
-        val t = model.draft().copy(id = old?.id ?: unique(), name = name.ifBlank { "闹钟" },
-            hourMinute = if (keyboard) parsed else minutes, days = days)
-        engine.submit { replaceAlarm(old, t) }
-        editing = null
-    }, enabled = !keyboard || parsed != null) { Text(if (editing == null) "添加闹钟" else "保存修改") }
-    engine.tasks.filter { it.hourMinute != null }.forEach { t ->
-        Text("${t.name} · ${formatted(t.hourMinute!!)} · ${t.days.ifEmpty { "单次" }}")
-        Row {
-            Switch(t.enabled, { engine.submit { replaceAlarm(t, t.copy(enabled = it)) } })
-            TextButton({
-                editing = t
-                minutes = t.hourMinute!!
-                input = formatted(minutes)
-                name = t.name
-                days = t.days
-                model.loadReminder(t)
-            }) { Text("编辑") }
-            TextButton({ engine.submit { replaceAlarm(t, null) }; editing = null }) { Text("删除") }
+@Composable
+private fun ConfirmDelete(engine: Engine, task: Task, close: () -> Unit, done: () -> Unit = {}) {
+    AlertDialog(close, title = { Text("删除「${task.name}」？") }, confirmButton = {
+        TextButton({ engine.submit { replaceAlarm(task, null) }; close(); done() }) { Text("删除") }
+    }, dismissButton = { TextButton(close) { Text("取消") } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RepeatPicker(model: ClockModel) {
+    var show by remember { mutableStateOf(false) }
+    TextButton({ show = true }, Modifier.fillMaxWidth()) { Text("重复   ·   ${rule(model.days)}   ›") }
+    if (!show) return
+    var days by remember { mutableStateOf(model.days.toSortedSet().joinToString("")) }
+    var custom by remember { mutableStateOf(days !in rules) }
+    ModalBottomSheet(onDismissRequest = { show = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            rules.forEach { (value, label) ->
+                TextButton({ days = value; custom = false }, Modifier.fillMaxWidth()) {
+                    Text(if (!custom && value == days) "✓  $label" else label)
+                }
+            }
+            TextButton({ custom = true }, Modifier.fillMaxWidth()) { Text(if (custom) "✓  自定义" else "自定义") }
+            if (custom) Row {
+                week.forEachIndexed { i, label ->
+                    val day = '1' + i
+                    val selected = day in days
+                    Surface(onClick = { days = if (selected) days.replace(day.toString(), "") else days + day },
+                        modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
+                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { Text(label.toString()) }
+                    }
+                }
+            }
+            Button({ model.days = days.toSortedSet().joinToString(""); show = false },
+                Modifier.fillMaxWidth(), enabled = !custom || days.isNotEmpty()) { Text("确定") }
         }
     }
 }

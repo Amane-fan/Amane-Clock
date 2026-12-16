@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 3、5、6、7、8、9、10、11、12
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+共用五行滚轮，支持跨界、点击、惯性和吸附，移动时禁用提交。跨界单测通过，手感待测。

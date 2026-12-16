@@ -6,8 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.alpha
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,16 +37,41 @@ class ClockModel(application: android.app.Application) : androidx.lifecycle.Andr
     var minutes by mutableIntStateOf(-1)
     var snoozeMinutes by mutableIntStateOf(5)
     var vibration by mutableStateOf(false)
-    var seconds by mutableIntStateOf(10)
+    var initialized by mutableStateOf(false)
+    var seconds by mutableIntStateOf(1800)
+    var days by mutableStateOf("")
+    var page by mutableStateOf(Page.TIMER)
+    var original by mutableStateOf<Task?>(null)
+    var focusId by mutableStateOf<String?>(null)
+    var extra by mutableStateOf(false)
+
+    fun open(target: Page, source: Task? = null) {
+        page = target
+        original = source
+        val alarm = target == Page.ALARM_EDIT
+        val config = engine.config
+        seconds = when {
+            alarm -> (source?.hourMinute ?: 480) * 60
+            source != null -> (source.duration / 1000).toInt()
+            else -> config.lastSeconds
+        }
+        days = source?.days.orEmpty()
+        name = source?.name.orEmpty()
+        loadReminder(source ?: countdown("", 0, 0, 0).copy(
+            privateOnly = if (alarm) config.alarmPrivate else config.timerPrivate, tone = config.tone))
+    }
+
+    fun back() = open(when (page) {
+        Page.ALARM_EDIT -> Page.ALARMS
+        Page.TEMPLATE_EDIT -> Page.TEMPLATES
+        else -> Page.TIMER
+    })
+
     fun draft() = countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
         .copy(privateOnly = privateOnly, tone = selectedTone ?: engine.config.tone, minutes = minutes, snoozeMinutes = snoozeMinutes, vibration = vibration)
-    fun start(ms: Long = seconds * 1000L) {
-        if (ms <= 0) return
-        val t = draft().copy(duration = ms, deadline = elapsedRealtime() + ms, end = System.currentTimeMillis() + ms)
-        engine.configure(engine.config.copy(tone = t.tone))
-        engine.submit { begin(t) }
-    }
 }
+
+enum class Page { TIMER, ALARMS, SETTINGS, TEMPLATES, TEMPLATE_EDIT, ALARM_EDIT }
 
 class MainActivity : ReminderActivity() {
     private val model by viewModels<ClockModel>()
@@ -69,69 +97,66 @@ fun Home(model: ClockModel) {
         android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
         LaunchedEffect(Unit) { bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
     }
-    var tab by remember { mutableIntStateOf(0) }
-    var now by remember { mutableLongStateOf(elapsedRealtime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = elapsedRealtime()
-
-            delay(200)
-        }
+    val engine = model.engine
+    if (!engine.loaded) return
+    if (!model.initialized) {
+        LaunchedEffect(Unit) { model.open(Page.TIMER); model.initialized = true }
+        return
     }
-    val alerts = model.engine.tasks.filter { it.ringing }
+    val alerts = engine.tasks.filter { it.ringing }
     if (alerts.isNotEmpty()) {
         Alerts(model, alerts)
         return
     }
+    val timers = engine.tasks.timers()
+    val focus = model.page == Page.TIMER && timers.isNotEmpty() && !model.extra
+    LaunchedEffect(timers.isEmpty()) {
+        if (timers.isEmpty() && model.extra && model.page == Page.TIMER) model.extra = false
+    }
+    val mainPages = listOf(Page.TIMER, Page.ALARMS, Page.SETTINGS)
+    BackHandler(model.page !in mainPages || model.extra) {
+        if (model.page == Page.TIMER) model.extra = false
+        model.back()
+    }
+    val warning = engine.warning
+    LaunchedEffect(warning) {
+        if (warning.isNotEmpty()) {
+            delay(5000)
+            if (engine.warning == warning) engine.warning = ""
+        }
+    }
     Scaffold(bottomBar = {
-        NavigationBar {
-            listOf("倒计时", "闹钟").forEachIndexed { i, label ->
-                NavigationBarItem(tab == i, { tab = i }, { Text(label) })
+        if (model.page in mainPages) NavigationBar {
+            listOf("倒计时", "闹钟", "设置").forEachIndexed { i, label ->
+                NavigationBarItem(model.page == mainPages[i], {
+                    if (model.page != mainPages[i]) {
+                        model.extra = false
+                        model.open(mainPages[i])
+                    }
+                }, { Text(label) })
             }
         }
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Branding(model.engine, model.engine.tasks.timers().isEmpty()) }
-            item { Checks(model.engine) }
-            if (tab == 0) item {
-                val timers = model.engine.tasks.timers()
-                if (timers.isNotEmpty()) {
-                    val pages = rememberPagerState { timers.size }
-                    Text("${pages.currentPage + 1} / ${timers.size} · 左右切换")
-                    HorizontalPager(pages, key = { timers[it].id }) { i ->
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Controls(model, timers[i], now)
-                        }
-                    }
+        val page = model.page
+        key(page, focus) {
+            val fade = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { fade.animateTo(1f, tween(160)) }
+            Column(Modifier.padding(padding).imePadding().alpha(fade.value).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (warning.isNotBlank()) Text(warning)
+                if (page == Page.TIMER || page == Page.ALARMS) Checks(engine, false)
+                when (page) {
+                    Page.SETTINGS -> SettingsPage(engine)
+                    Page.ALARMS -> AlarmList(model)
+                    Page.TEMPLATES -> Templates(model)
+                    Page.TIMER -> if (focus) Focus(model, timers) else Editor(model, page)
+                    else -> Editor(model, page)
                 }
-                OutlinedTextField(model.name, { model.name = it.take(32) },
-                    label = { Text("计时名称") }, singleLine = true)
-                Wheels(model.seconds) { model.seconds = it }
-                Row {
-                    val quick = model.engine.config.quick
-                    TextButton({ model.start(quick) }) { Text("快捷 " + durationText(quick)) }
-                    TextButton({ model.engine.configure(model.engine.config.copy(quick = model.seconds * 1000L)) },
-                        enabled = model.seconds > 0) { Text("设为快捷") }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("仅耳机响铃  ")
-                    Switch(model.privateOnly, {
-                        model.privateOnly = it
-                        if (it && android.os.Build.VERSION.SDK_INT >= 31)
-                            bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
-                    })
-                }
-                Button({ model.start() }, Modifier.fillMaxWidth().height(52.dp), enabled = model.seconds > 0) {
-                    Text("开始计时  ·  " + durationText(model.seconds * 1000L))
-                }
-                Tone(model, now)
-                Library(model)
-            } else item { Alarms(remember { ClockModel(model.engine) }, now) }
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
-
 }
 
 abstract class ReminderActivity : ComponentActivity() {
@@ -185,14 +210,16 @@ fun durationText(ms: Long): String {
 @Composable
 fun Dial(task: Task, now: Long) {
     val left = task.left(now)
-    Box(Modifier.size(250.dp), contentAlignment = Alignment.Center) {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+    Box(Modifier.size(268.dp), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(progress = { (left.toFloat() / task.duration).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxSize(), strokeWidth = 9.dp,
             trackColor = MaterialTheme.colorScheme.secondaryContainer)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(task.name, maxLines = 1)
-            Text(durationText(left), fontSize = 38.sp)
-            Text(if (task.paused != null) "已暂停" else "预计 " + timeText(task.end) + " 结束")
+            Text(task.name, Modifier.widthIn(max = 176.dp), maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(durationText(left), fontSize = (38 / scale).sp)
+            Text(if (task.paused != null) "已暂停" else "预计 " + timeText(task.end) + " 结束", fontSize = (16 / scale).sp)
         }
     }
 }

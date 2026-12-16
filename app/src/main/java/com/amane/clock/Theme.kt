@@ -11,6 +11,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.*
 
+private object SilentControls : androidx.compose.ui.hapticfeedback.HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) = Unit
+}
+
 @Composable
 fun Sakura(config: Config, content: @Composable () -> Unit) {
     val dark = config.dark(isSystemInDarkTheme())
@@ -36,22 +40,27 @@ fun Sakura(config: Config, content: @Composable () -> Unit) {
         !dark && accent.luminance() > .42f -> lerp(accent, Color.Black, .46f)
         else -> accent
     }
-    MaterialTheme(base.copy(primary = visible, background = bg, surface = bg,
-        onPrimary = if (visible.luminance() > .18f) Color.Black else Color.White), content = content)
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides SilentControls) {
+        MaterialTheme(base.copy(primary = visible, background = bg, surface = bg,
+            onPrimary = if (visible.luminance() > .18f) Color.Black else Color.White), content = content)
+    }
 }
 
 @Composable
-fun Branding(engine: Engine, showArt: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    val config = engine.config
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (showArt) Image(painterResource(R.drawable.amane), "戴耳机的天音", Modifier.size(76.dp))
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text("天音时钟", style = MaterialTheme.typography.headlineSmall)
-            Text("AMANE  CLOCK", fontSize = 11.sp, letterSpacing = 2.sp)
-        }
-        FilledTonalButton({ open = !open }) { Text("外观") }
+fun Header(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back == null) Image(painterResource(R.drawable.amane), "天音", Modifier.size(40.dp))
+        else IconButton(back) { Text("‹", fontSize = 32.sp) }
+        Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+        actions()
     }
+}
+
+@Composable
+fun Appearance(engine: Engine) {
+    val config = engine.config
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = !open }) { Text("外观") }
     androidx.compose.animation.AnimatedVisibility(open) {
         Column {
             Choices("主题", mapOf("system" to "系统", "light" to "浅色", "dark" to "深色", "black" to "纯黑"),

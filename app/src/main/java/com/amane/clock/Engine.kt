@@ -48,7 +48,6 @@ class Engine : Application() {
     var tasks by mutableStateOf(emptyList<Task>())
     var mute: (() -> Unit)? = null
     var config by mutableStateOf(Config())
-    var outputInfo by mutableStateOf("尚未确认输出")
     var preview by mutableStateOf<Sound?>(null)
     val previewTimeout = Runnable { stopPreview() }
     fun stopPreview() {
@@ -93,14 +92,14 @@ class Engine : Application() {
     }
 
     var templates by mutableStateOf(emptyList<Task>())
-    var history by mutableStateOf(emptyList<Task>())
     fun saved(prefix: String) = db.records().all().filter { it.id.startsWith(prefix) }
         .map { json.fromJson(it.data, Task::class.java) }
-    fun begin(source: Task) {
+    fun begin(source: Task): Task {
         val task = source.startCopy(SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        db.records().put(Entry("history:" + task.id, json.toJson(task)))
         save(task)
+        configure(config.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399)))
         publish()
+        return task
     }
     fun read() = db.records().tasks().map { json.fromJson(it.data, Task::class.java) }
     fun publish() {
@@ -113,8 +112,7 @@ class Engine : Application() {
     private fun refreshExtras(rows: List<Task>) {
         refreshLogs()
         val library = saved("template:")
-        val recent = saved("history:").sortedByDescending { it.end - it.duration }.take(20)
-        main.post { templates = library; history = recent }
+        main.post { templates = library }
         runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }
     }
 

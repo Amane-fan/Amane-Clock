@@ -6,7 +6,7 @@
 
 **Blocked by:** 05 倒计时创建页面
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 21、22、23、24、44
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+模板独立管理，统一启动路径不写计时历史。模板复制单测通过，桌面操作待测。

@@ -67,7 +67,7 @@ fun TonePicker(model: ClockModel, dismiss: () -> Unit) {
                     }
                 }
             }
-            Text(engine.outputInfo)
+            if (engine.warning.isNotBlank()) Text(engine.warning)
             FilledTonalButton({
                 if (engine.preview != null) engine.stopPreview() else model.preview(chosen)
             }, Modifier.fillMaxWidth(), enabled = choices?.any { it.uri == chosen } == true) {

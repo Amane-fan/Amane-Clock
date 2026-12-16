@@ -113,7 +113,7 @@ class Sound(val engine: Engine, val task: Task) {
     private var closed = false
     private var focus: AudioFocusRequest? = null
     private var retry = false
-    private val failureWarning = "播放或路由失败，已请求振动，请检查耳机或重选铃声"
+    private val failureWarning = "播放失败，已请求振动，请检查音量或重选铃声"
     private val vibration = ReminderVibration(task) { enabled ->
         if (enabled) buzz() else {
             vibrator.cancel()
@@ -172,11 +172,11 @@ class Sound(val engine: Engine, val task: Task) {
     private fun silence() {
         player?.release()
         player = null
-        engine.outputInfo = "尚未确认输出"
         audible = false
         target = -1
     }
     private fun fallback() {
+        engine.warning = if (volume() == 0) "媒体已静音，已请求振动" else failureWarning
         silence()
         vibration.unavailable()
         if (task.once && task.ringing) {
@@ -191,7 +191,6 @@ class Sound(val engine: Engine, val task: Task) {
         val headphones = outputs.firstOrNull { it.headset(engine) }
         if (headphones == null && outputs.any { it.type == TYPE_BLUETOOTH_A2DP &&
                 (task.privateOnly || !it.knownSpeaker(engine)) }) {
-            engine.warning = "蓝牙类别不明或是音箱，请授权附近设备并核对耳机。当前仅振动"
             return fallback()
         }
         val device = when (task.output(volume(), headphones != null)) {
@@ -258,7 +257,6 @@ class Sound(val engine: Engine, val task: Task) {
                     }
                     p.setVolume(1f, 1f)
                     audible = true
-                    engine.outputInfo = "已确认路由 · ${device.productName}"
                     if (engine.warning == failureWarning) engine.warning = ""
                     report("路由 ${device.productName}，核验 ${elapsed} ms，已请求播放，听感未知", System.currentTimeMillis())
                     vibration.playing()

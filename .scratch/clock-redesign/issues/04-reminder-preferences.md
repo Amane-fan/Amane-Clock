@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 5、33、34、35、36、37
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+提醒面板与独立偏好已接入，隐藏设备信息。偏好往返及输出保护单测通过，试听与断连待听测。

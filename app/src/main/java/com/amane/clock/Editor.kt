@@ -1,0 +1,93 @@
+package com.amane.clock
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
+
+@Composable
+fun wallClock(): ZonedDateTime {
+    val time by produceState(ZonedDateTime.now()) {
+        while (true) {
+            delay(1000)
+            value = ZonedDateTime.now()
+        }
+    }
+    return time
+}
+
+@Composable
+private fun Name(model: ClockModel, fallback: String) {
+    var input by remember { mutableStateOf<String?>(null) }
+    TextButton({ input = model.name }) { Text(model.name.ifBlank { "${fallback}名称（可选）" } + "  ✎") }
+    input?.let { value ->
+        AlertDialog({ input = null }, title = { Text("名称") }, text = {
+            OutlinedTextField(value, { input = it.take(32) }, singleLine = true, placeholder = { Text(fallback) })
+        }, confirmButton = {
+            TextButton({ model.name = value; input = null }) { Text("确定") }
+        }, dismissButton = { TextButton({ input = null }) { Text("取消") } })
+    }
+}
+
+@Composable
+fun Editor(model: ClockModel, page: Page) {
+    val engine = model.engine
+    val old = model.original
+    val alarm = page == Page.ALARM_EDIT
+    val timer = page == Page.TIMER
+    val back = { model.back(); model.extra = false }
+    val title = when {
+        timer -> "倒计时"
+        alarm -> if (old == null) "新建闹钟" else "编辑闹钟"
+        else -> if (old == null) "新建模板" else "编辑模板"
+    }
+    Header(title, if (timer && !model.extra) null else back) {
+        if (timer) TextButton({ model.open(Page.TEMPLATES) }) { Text("模板") }
+        if (alarm && old != null) DeleteAlarm(engine, old, back)
+    }
+    Name(model, if (alarm) "闹钟" else "倒计时")
+    val (seconds, moving) = Wheels(model.seconds, alarm)
+    SideEffect { model.seconds = seconds }
+    val now = wallClock()
+    if (alarm) {
+        val next = remember(seconds, model.days, now.toEpochSecond() / 60, now.zone) {
+            model.draft().copy(hourMinute = seconds / 60, days = model.days).next(now)
+        }
+        Text(untilAlarm(now, next), color = MaterialTheme.colorScheme.primary)
+        RepeatPicker(model)
+    } else {
+        Text("预计 ${endLabel(now, seconds)} 结束", color = MaterialTheme.colorScheme.primary)
+    }
+    ReminderCard(model) { enabled ->
+        if (old == null && (timer || alarm)) {
+            val config = engine.config
+            engine.configure(if (alarm) config.copy(alarmPrivate = enabled) else config.copy(timerPrivate = enabled))
+        }
+    }
+    val ready = !moving && (alarm || seconds > 0)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (timer) OutlinedButton({ model.saveTemplate(); model.open(Page.TEMPLATES) },
+            Modifier.heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
+        Button({
+            val task = model.draft()
+            when {
+                timer -> {
+                    engine.configure(engine.config.copy(tone = task.tone))
+                    model.startTimer(task)
+                }
+                alarm -> {
+                    val updated = task.copy(id = old?.id ?: task.id, name = model.name.ifBlank { "闹钟" },
+                        hourMinute = seconds / 60, days = model.days, enabled = old?.enabled ?: true)
+                    engine.submit { replaceAlarm(old, updated) }
+                    back()
+                }
+                else -> { model.saveTemplate(); model.back() }
+            }
+        }, Modifier.weight(1f).heightIn(min = 52.dp), enabled = ready) {
+            Text(if (timer) "开始计时" else "保存")
+        }
+    }
+}

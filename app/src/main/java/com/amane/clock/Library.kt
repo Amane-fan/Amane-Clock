@@ -3,38 +3,48 @@ package com.amane.clock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
-@Composable
-fun Library(model: ClockModel) {
-    val engine = model.engine
-    var editing by remember { mutableStateOf<String?>(null) }
-    var history by remember { mutableStateOf(false) }
-    TextButton({
-        val t = model.draft().let { it.copy(id = editing ?: it.id) }
-        engine.submit {
-            db.records().put(Entry("template:" + t.id, json.toJson(t)))
-            publish()
-        }
-        editing = null
-    }, enabled = model.seconds > 0) { Text(if (editing == null) "保存为模板" else "更新模板") }
-    engine.templates.forEach { t ->
-        Text(t.name + " · " + durationText(t.duration))
-        Row {
-            TextButton({ engine.submit { begin(t) } }) { Text("启动") }
-            TextButton({
-                editing = t.id
-                model.name = t.name
-                model.seconds = (t.duration / 1000).toInt()
-                model.loadReminder(t)
-            }) { Text("编辑") }
-            TextButton({
-                editing = null
-                engine.submit { db.records().remove("template:" + t.id); publish() }
-            }) { Text("删除") }
+fun ClockModel.startTimer(source: Task) {
+    engine.submit {
+        val started = begin(source)
+        main.post {
+            focusId = started.id
+            extra = false
+            open(Page.TIMER)
         }
     }
-    TextButton({ history = !history }) { Text("计时历史") }
-    if (history) engine.history.forEach { t ->
-        TextButton({ engine.submit { begin(t) } }) { Text("再次开始 · ${t.name} ${durationText(t.duration)}") }
+}
+
+fun ClockModel.saveTemplate() {
+    val task = draft().let { it.copy(id = original?.id ?: it.id) }
+    engine.submit {
+        db.records().put(Entry("template:" + task.id, json.toJson(task)))
+        publish()
+    }
+}
+
+@Composable
+fun Templates(model: ClockModel) {
+    val engine = model.engine
+    Header("计时模板", model::back) {
+        TextButton({ model.open(Page.TEMPLATE_EDIT) }) { Text("＋ 新建") }
+    }
+    if (engine.templates.isEmpty()) Text("还没有模板，可在这里新建或保存当前计时配置。")
+    engine.templates.forEach { task ->
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(task.name, style = MaterialTheme.typography.titleMedium)
+                Text(durationText(task.duration) + if (task.privateOnly) " · 仅耳机响铃" else "")
+                Row {
+                    Button({ model.startTimer(task) }) { Text("启动") }
+                    TextButton({ model.open(Page.TEMPLATE_EDIT, task) }) { Text("编辑") }
+                    TextButton({
+                        engine.submit { db.records().remove("template:" + task.id); publish() }
+                    }) { Text("删除") }
+                }
+            }
+        }
     }
 }

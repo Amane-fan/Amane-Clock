@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 2、5、40、41、42、43
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+页面实时显示当地时间，保留逐项贪睡、右滑及无障碍关闭。滑动阈值单测通过，锁屏及音量键待测。

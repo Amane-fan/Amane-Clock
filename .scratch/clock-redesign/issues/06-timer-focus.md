@@ -6,7 +6,7 @@
 
 **Blocked by:** 05 倒计时创建页面
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 2、5、18、19、20
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+圆环专注页按任务标识切换与控制，支持新增。并发和加时单测通过，通知及小组件联动待测。
