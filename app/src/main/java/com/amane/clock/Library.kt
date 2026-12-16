@@ -11,7 +11,7 @@ fun ClockModel.startTimer(source: Task) {
         val started = begin(source)
         main.post {
             focusId = started.id
-            extra = false
+            isAddingTimer = false
             open(Page.TIMER)
         }
     }

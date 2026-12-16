@@ -159,14 +159,18 @@ class Engine : Application() {
         }
     }
 
-    fun replaceAlarm(old: Task?, updated: Task?) {
+    fun replaceAlarm(old: Task?, updated: Task?): Boolean {
         if (old != null) {
-            if (read().none { it.token == old.token }) return
+            if (read().none { it.id == old.id && it.token == old.token }) {
+                main.post { warning = "闹钟状态已变化，本次操作未生效，请核对后重试" }
+                return false
+            }
             alarms.cancel(action(old, "due"))
             if (updated == null) db.records().remove(old.id)
         }
         if (updated != null) save(updated.schedule(java.time.ZonedDateTime.now(), SystemClock.elapsedRealtime()))
         publish()
+        return true
     }
 
     fun handle(command: String, received: Long? = null, mode: String? = null) {

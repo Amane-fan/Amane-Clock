@@ -38,18 +38,33 @@ fun Editor(model: ClockModel, page: Page) {
     val old = model.original
     val alarm = page == Page.ALARM_EDIT
     val timer = page == Page.TIMER
-    val back = { model.back(); model.extra = false }
+    val back = { model.back(); model.isAddingTimer = false }
+    var saving by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { visible = false } }
+    if (alarm && old != null && !saving) {
+        val current = engine.tasks.firstOrNull { it.id == old.id }
+        if (current?.token != old.token) {
+            AlertDialog(back, title = { Text("闹钟状态已变化") },
+                text = { Text("原日程已更新。继续编辑会保留草稿，保存时替换当前日程。") },
+                confirmButton = {
+                    if (current != null) TextButton({ model.original = current }) { Text("继续编辑") }
+                }, dismissButton = { TextButton(back) { Text("返回列表") } })
+        }
+    }
     val title = when {
         timer -> "倒计时"
         alarm -> if (old == null) "新建闹钟" else "编辑闹钟"
         else -> if (old == null) "新建模板" else "编辑模板"
     }
-    Header(title, if (timer && !model.extra) null else back) {
+    Header(title, if (timer && !model.isAddingTimer) null else back) {
         if (timer) TextButton({ model.open(Page.TEMPLATES) }) { Text("模板") }
         if (alarm && old != null) DeleteAlarm(engine, old, back)
     }
     Name(model, if (alarm) "闹钟" else "倒计时")
-    val (seconds, moving) = Wheels(model.seconds, alarm)
+    // 重新进入空闲页时，小组件可能已经启动过另一份模板。
+    val initial = if (timer && !model.isAddingTimer) engine.config.lastSeconds else model.seconds
+    val (seconds, moving) = Wheels(initial, alarm)
     SideEffect { model.seconds = seconds }
     val now = wallClock()
     if (alarm) {
@@ -67,7 +82,7 @@ fun Editor(model: ClockModel, page: Page) {
             engine.configure(if (alarm) config.copy(alarmPrivate = enabled) else config.copy(timerPrivate = enabled))
         }
     }
-    val ready = !moving && (alarm || seconds > 0)
+    val ready = !saving && !moving && (alarm || seconds > 0)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (timer) OutlinedButton({ model.saveTemplate(); model.open(Page.TEMPLATES) },
             Modifier.heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
@@ -81,8 +96,18 @@ fun Editor(model: ClockModel, page: Page) {
                 alarm -> {
                     val updated = task.copy(id = old?.id ?: task.id, name = model.name.ifBlank { "闹钟" },
                         hourMinute = seconds / 60, days = model.days, enabled = old?.enabled ?: true)
-                    engine.submit { replaceAlarm(old, updated) }
-                    back()
+                    saving = true
+                    engine.submit {
+                        var saved = false
+                        try {
+                            saved = replaceAlarm(old, updated)
+                        } finally {
+                            main.post {
+                                saving = false
+                                if (saved && visible && model.page == page && model.original == old) back()
+                            }
+                        }
+                    }
                 }
                 else -> { model.saveTemplate(); model.back() }
             }

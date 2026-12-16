@@ -43,7 +43,7 @@ class ClockModel(application: android.app.Application) : androidx.lifecycle.Andr
     var page by mutableStateOf(Page.TIMER)
     var original by mutableStateOf<Task?>(null)
     var focusId by mutableStateOf<String?>(null)
-    var extra by mutableStateOf(false)
+    var isAddingTimer by mutableStateOf(false)
 
     fun open(target: Page, source: Task? = null) {
         page = target
@@ -109,13 +109,13 @@ fun Home(model: ClockModel) {
         return
     }
     val timers = engine.tasks.timers()
-    val focus = model.page == Page.TIMER && timers.isNotEmpty() && !model.extra
+    val focus = model.page == Page.TIMER && timers.isNotEmpty() && !model.isAddingTimer
     LaunchedEffect(timers.isEmpty()) {
-        if (timers.isEmpty() && model.extra && model.page == Page.TIMER) model.extra = false
+        if (timers.isEmpty()) model.isAddingTimer = false
     }
     val mainPages = listOf(Page.TIMER, Page.ALARMS, Page.SETTINGS)
-    BackHandler(model.page !in mainPages || model.extra) {
-        if (model.page == Page.TIMER) model.extra = false
+    BackHandler(model.page !in mainPages || model.isAddingTimer) {
+        if (model.page == Page.TIMER) model.isAddingTimer = false
         model.back()
     }
     val warning = engine.warning
@@ -130,7 +130,7 @@ fun Home(model: ClockModel) {
             listOf("倒计时", "闹钟", "设置").forEachIndexed { i, label ->
                 NavigationBarItem(model.page == mainPages[i], {
                     if (model.page != mainPages[i]) {
-                        model.extra = false
+                        model.isAddingTimer = false
                         model.open(mainPages[i])
                     }
                 }, { Text(label) })

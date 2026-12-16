@@ -14,8 +14,10 @@ import java.time.*
 private val rules = mapOf("" to "仅一次", "1234567" to "每天", "12345" to "工作日", "67" to "周末")
 private const val week = "一二三四五六日"
 
+private fun String.normalizedDays() = toSortedSet().joinToString("")
+
 private fun rule(days: String): String {
-    val sorted = days.toSortedSet().joinToString("")
+    val sorted = days.normalizedDays()
     return rules[sorted] ?: "周" + sorted.map { week[it - '1'] }.joinToString("、")
 }
 
@@ -82,7 +84,7 @@ fun RepeatPicker(model: ClockModel) {
     var show by remember { mutableStateOf(false) }
     TextButton({ show = true }, Modifier.fillMaxWidth()) { Text("重复   ·   ${rule(model.days)}   ›") }
     if (!show) return
-    var days by remember { mutableStateOf(model.days.toSortedSet().joinToString("")) }
+    var days by remember { mutableStateOf(model.days.normalizedDays()) }
     var custom by remember { mutableStateOf(days !in rules) }
     ModalBottomSheet(onDismissRequest = { show = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -103,7 +105,7 @@ fun RepeatPicker(model: ClockModel) {
                     }
                 }
             }
-            Button({ model.days = days.toSortedSet().joinToString(""); show = false },
+            Button({ model.days = days.normalizedDays(); show = false },
                 Modifier.fillMaxWidth(), enabled = !custom || days.isNotEmpty()) { Text("确定") }
         }
     }
