@@ -1,4 +1,8 @@
-# 天音时钟 · Amane Clock 1.3.1
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/amane.png" alt="天音时钟应用图标" width="144">
+</p>
+
+<h1 align="center">天音时钟 · Amane Clock 1.3.1</h1>
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
