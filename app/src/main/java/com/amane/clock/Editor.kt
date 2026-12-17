@@ -64,7 +64,8 @@ fun Editor(model: ClockModel, page: Page) {
     Name(model, if (alarm) "闹钟" else "倒计时")
     // 重新进入空闲页时，小组件可能已经启动过另一份模板。
     val initial = if (timer && !model.isAddingTimer) engine.config.lastSeconds else model.seconds
-    val (seconds, moving) = Wheels(initial, alarm)
+    val selection = Wheels(initial, alarm)
+    val (seconds, moving) = selection.value
     SideEffect { model.seconds = seconds }
     val now = wallClock()
     if (alarm) {
@@ -83,10 +84,13 @@ fun Editor(model: ClockModel, page: Page) {
         }
     }
     val ready = !saving && !moving && (alarm || seconds > 0)
+    // 点击与重组可能相隔一帧，提交前再核对所有列和草稿。
+    fun canSubmit() = ready && !saving && selection.value == WheelSelection(seconds, false) && model.seconds == seconds
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (timer) OutlinedButton({ model.saveTemplate(); model.open(Page.TEMPLATES) },
+        if (timer) OutlinedButton({ if (canSubmit()) { model.saveTemplate(); model.open(Page.TEMPLATES) } },
             Modifier.heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
         Button({
+            if (!canSubmit()) return@Button
             val task = model.draft()
             when {
                 timer -> {

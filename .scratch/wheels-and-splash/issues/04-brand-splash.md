@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 13–15、17–20
 
@@ -21,3 +21,5 @@
 ## Comments
 
 ## Answer
+
+仅进程首个桌面入口展示约一秒动画，主页同时初始化。响铃抢占，离开即终止。系统启动底色采用夜樱色，真机衔接待验。

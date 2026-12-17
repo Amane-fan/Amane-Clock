@@ -6,7 +6,7 @@
 
 **Blocked by:** 02 惯性、吸附与点击交互优化、05 开屏动画偏好设置
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 关联用户故事 1–20
 

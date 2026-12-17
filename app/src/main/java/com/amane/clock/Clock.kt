@@ -2,7 +2,8 @@ package com.amane.clock
 
 data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
     val theme: String = "system", val color: String = "", val dynamic: Boolean = false,
-    val timerPrivate: Boolean = false, val alarmPrivate: Boolean = false, val lastSeconds: Int = 1800) {
+    val timerPrivate: Boolean = false, val alarmPrivate: Boolean = false, val lastSeconds: Int = 1800,
+    val splash: Boolean = true) {
     fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
 }
 
@@ -18,6 +19,7 @@ fun decodeBackup(raw: String): Backup {
         prefs.addProperty("alarmPrivate", false)
         prefs.addProperty("lastSeconds", 1800)
     }
+    if (!prefs.has("splash")) prefs.addProperty("splash", true)
     val data = json.fromJson(tree, Backup::class.java)
     require(data.valid() && json.toJsonTree(data) == tree) { "无效备份或版本不支持" }
     return data

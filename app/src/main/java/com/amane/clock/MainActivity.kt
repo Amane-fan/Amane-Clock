@@ -1,6 +1,7 @@
 package com.amane.clock
 
 import android.os.Bundle
+import android.content.Intent
 import android.os.SystemClock.elapsedRealtime
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,37 +76,64 @@ enum class Page { TIMER, ALARMS, SETTINGS, TEMPLATES, TEMPLATE_EDIT, ALARM_EDIT 
 
 class MainActivity : ReminderActivity() {
     private val model by viewModels<ClockModel>()
+    private var opening by mutableStateOf(false)
+
+    override fun onPause() {
+        opening = false
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opening = false
+    }
+
     override fun onStop() {
         model.engine.stopPreview()
         super.onStop()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val engine = model.engine
+        opening = engine.coldStart && savedInstanceState == null &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        engine.coldStart = false
         setContent {
-            Sakura(model.engine.config) {
-                Home(model)
+            if (!engine.loaded) return@setContent
+            Sakura(engine.config) {
+                val alerts = engine.tasks.filter { it.ringing }
+                val show = opening && engine.config.splash && alerts.isEmpty()
+                if (!show && opening) SideEffect { opening = false }
+                Surface(Modifier.fillMaxSize()) {
+                    if (alerts.isNotEmpty()) Alerts(model, alerts)
+                    else {
+                        Home(model)
+                        if (show) BrandSplash { opening = false }
+                        else BluetoothPermission()
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun Home(model: ClockModel) {
+private fun BluetoothPermission() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val bluetooth = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    if (android.os.Build.VERSION.SDK_INT >= 31 && model.engine.checkSelfPermission(
+    if (android.os.Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(
         android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
         LaunchedEffect(Unit) { bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
     }
+}
+
+@Composable
+fun Home(model: ClockModel) {
     val engine = model.engine
-    if (!engine.loaded) return
     if (!model.initialized) {
         LaunchedEffect(Unit) { model.open(Page.TIMER); model.initialized = true }
-        return
-    }
-    val alerts = engine.tasks.filter { it.ringing }
-    if (alerts.isNotEmpty()) {
-        Alerts(model, alerts)
         return
     }
     val timers = engine.tasks.timers()
@@ -184,6 +212,7 @@ class RingActivity : ReminderActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as Engine).coldStart = false
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

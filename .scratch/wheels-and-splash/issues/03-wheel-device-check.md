@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+ADB 未列出设备，待连接 vivo S17t 后按 docs/滚轮与开屏验收.md 补测。

@@ -18,11 +18,20 @@ class ClockTest {
     @Test fun oldQuickIsNotLastStartAndDefaultsStayIndependent() {
         val old = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"","quick":90000,"key":"volume","boot":-1,"theme":"system","color":"","dynamic":false}}"""
         val defaults = decodeBackup(old).preferences
+        assertTrue(defaults.splash)
         assertEquals(1800, defaults.lastSeconds)
         val changed = defaults.copy(timerPrivate = true)
         val restored = decodeBackup(backupOf(emptyList(), emptyList(), changed).encode()).preferences
         assertTrue(restored.timerPrivate)
         assertFalse(restored.alarmPrivate)
+    }
+    @Test fun disablingSplashPreservesThemeAndReminders() {
+        val raw = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"","quick":90000,"key":"volume","boot":-1,"theme":"black","color":"","dynamic":false,"timerPrivate":true,"alarmPrivate":false,"lastSeconds":60,"splash":false}}"""
+        val backup = decodeBackup(raw)
+        assertFalse(decodeBackup(backup.encode()).preferences.splash)
+        assertTrue(backup.preferences.dark(false))
+        assertTrue(backup.preferences.timerPrivate)
+        assertFalse(backup.preferences.alarmPrivate)
     }
     @Test fun wheelsWrapWithoutCarrying() {
         assertEquals(59, wheelValue(-1, 60))

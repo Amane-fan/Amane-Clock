@@ -38,7 +38,7 @@
         <activity android:name=".RingActivity" android:exported="false" android:showWhenLocked="true"
             android:turnScreenOn="true" android:launchMode="singleTask" android:excludeFromRecents="true"
             android:taskAffinity="com.amane.clock.reminder"/>
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:theme="@style/ClockLaunch" android:launchMode="singleTop" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

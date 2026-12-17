@@ -43,6 +43,8 @@ class Engine : Application() {
     fun releaseBridge() {
         if (bridge.isHeld) bridge.release()
     }
+    // 进程的首个组件消费冷启动机会，后台唤醒后再点图标也不补播。
+    var coldStart = true
     var ringVisible = false
     var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
@@ -234,6 +236,7 @@ class Events : BroadcastReceiver() {
         val received = System.currentTimeMillis()
         val command = intent.action ?: return
         val engine = context.applicationContext as Engine
+        engine.coldStart = false
         if (command.startsWith("due/")) engine.bridgeWakeup()
         val pending = goAsync()
         engine.submit {

@@ -6,7 +6,7 @@
 
 **Blocked by:** 04 天音品牌动态开屏
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 13–17
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+外观新增开屏动画开关，沿用 DataStore 和 JSON 备份。缺省开启及关闭后的偏好隔离单测通过，进程重启待真机。

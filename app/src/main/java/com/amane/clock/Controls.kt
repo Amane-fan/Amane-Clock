@@ -9,7 +9,18 @@ import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.platform.LocalDensity
+import android.graphics.Paint
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import android.os.SystemClock.elapsedRealtime
@@ -21,18 +32,73 @@ private enum class Wheel(val unit: Int, val count: Int, val label: String) {
     fun value(page: Int) = wheelValue(page, count)
 }
 
+private val digits = List(60) { it.toString().padStart(2, '0') }
+
+private fun wheelSize(distance: Float) =
+    38f - 12f * distance.coerceAtMost(1f) - 6f * (distance - 1f).coerceIn(0f, 1f)
+
+// 吞掉吸附后剩余的纵向速度，避免外层编辑页跟着甩动。
+private object WheelScroll : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+        Offset(0f, available.y)
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+        Velocity(0f, available.y)
+}
+
 @Composable
-fun Wheels(initial: Int, alarm: Boolean): Pair<Int, Boolean> {
+private fun WheelColumn(column: Wheel, pager: PagerState, step: Dp, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val near = colors.onSurface.copy(alpha = .58f)
+    val far = colors.onSurface.copy(alpha = .30f)
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
+    Box(modifier.nestedScroll(WheelScroll), contentAlignment = Alignment.Center) {
+        VerticalPager(pager, Modifier.fillMaxSize(),
+            flingBehavior = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(12),
+                snapAnimationSpec = spring(dampingRatio = 1f, stiffness = 450f),
+                snapPositionalThreshold = .5f),
+            pageSize = PageSize.Fixed(step), contentPadding = PaddingValues(vertical = step * 2)) { page ->
+            val number = digits[column.value(page)]
+            Canvas(Modifier.fillMaxSize().semantics { contentDescription = number + column.label }
+                .clickable { scope.launch { pager.animateScrollToPage(page, animationSpec = tween(210)) } }) {
+                // 先做整数减法，避免大页码吞掉小数偏移。只在绘制阶段读取逐帧位置。
+                val distance = abs((pager.currentPage - page) + pager.currentPageOffsetFraction)
+                val color = if (distance < 1f) lerp(colors.primary, near, distance)
+                    else lerp(near, far, (distance - 1f).coerceAtMost(1f))
+                val scale = minOf(density, size.width / 72f)
+                paint.color = color.toArgb()
+                paint.textSize = wheelSize(distance) * scale
+                drawContext.canvas.nativeCanvas.drawText(number, center.x - 8f * scale,
+                    center.y - (paint.ascent() + paint.descent()) / 2, paint)
+            }
+        }
+        // 单位固定在选中带，所有行共用同一条数字中轴。
+        Canvas(Modifier.fillMaxWidth().height(step)) {
+            val scale = minOf(density, size.width / 72f)
+            paint.textSize = 13f * scale
+            paint.color = colors.primary.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(column.label, center.x + 23f * scale,
+                center.y - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+    }
+}
+
+data class WheelSelection(val seconds: Int, val moving: Boolean)
+
+@Composable
+fun Wheels(initial: Int, alarm: Boolean): State<WheelSelection> {
     val columns = Wheel.entries.take(if (alarm) 2 else 3)
     val pages = columns.map { column ->
         rememberPagerState(120000 + column.value(initial / column.unit)) { 240000 }
     }
-    val scope = rememberCoroutineScope()
-    val seconds = columns.indices.sumOf { i ->
-        columns[i].value(pages[i].currentPage) * columns[i].unit
+    val selection = remember(pages) {
+        derivedStateOf {
+            val seconds = columns.indices.sumOf { i ->
+                columns[i].value(pages[i].currentPage) * columns[i].unit
+            }
+            WheelSelection(seconds, pages.any { it.isScrollInProgress || it.currentPageOffsetFraction != 0f })
+        }
     }
-    val moving = pages.any { it.isScrollInProgress }
-    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val step = 46.dp
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -40,26 +106,11 @@ fun Wheels(initial: Int, alarm: Boolean): Pair<Int, Boolean> {
             colors.primary.copy(alpha = .13f), RoundedCornerShape(16.dp)))
         Row {
             pages.forEachIndexed { i, pager ->
-                VerticalPager(pager, Modifier.weight(1f).height(step * 5),
-                    flingBehavior = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(12)),
-                    pageSize = PageSize.Fixed(step), contentPadding = PaddingValues(vertical = step * 2)) { page ->
-                    val distance = kotlin.math.abs(pager.currentPage - page)
-                    val value = columns[i].value(page)
-                    Row(Modifier.fillMaxSize().clickable { scope.launch { pager.animateScrollToPage(page) } },
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Text("%02d".format(value), fontSize = when (distance) { 0 -> 38; 1 -> 26; else -> 20 }.div(scale).sp,
-                            lineHeight = (42 / scale).sp, color = when (distance) {
-                                0 -> colors.primary
-                                1 -> colors.onSurface.copy(alpha = .58f)
-                                else -> colors.onSurface.copy(alpha = .3f)
-                            })
-                        if (distance == 0) Text(columns[i].label, fontSize = (13 / scale).sp, color = colors.primary)
-                    }
-                }
+                WheelColumn(columns[i], pager, step, Modifier.weight(1f).height(step * 5))
             }
         }
     }
-    return seconds to moving
+    return selection
 }
 
 @Composable

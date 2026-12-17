@@ -65,6 +65,10 @@ fun Appearance(engine: Engine) {
         Column {
             Choices("主题", mapOf("system" to "系统", "light" to "浅色", "dark" to "深色", "black" to "纯黑"),
                 config.theme) { engine.configure(config.copy(theme = it)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("开屏动画  ")
+                Switch(config.splash, { engine.configure(config.copy(splash = it)) })
+            }
             if (Build.VERSION.SDK_INT >= 31) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("动态取色  ")
                 Switch(config.dynamic, { engine.configure(config.copy(dynamic = it, color = "")) })

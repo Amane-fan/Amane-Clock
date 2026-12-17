@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 1–5、9–11
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+已保留旧包并记录同机测量方法。滚轮按小数偏移绘制，单位固定，窄列等比缩小。设备表现见 03。
