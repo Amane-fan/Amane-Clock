@@ -1,7 +1,7 @@
 <resources>
     <style name="ClockLaunch" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#1D161A</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:windowSplashScreenBackground">#1D161A</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/launcher</item>
     </style>
 </resources>

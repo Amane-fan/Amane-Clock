@@ -99,10 +99,13 @@ class MainActivity : ReminderActivity() {
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         setContent {
+            // 无自定义动画时保留带图标的启动背景，直到主页可以绘制。
             if (!engine.preferencesLoaded) return@setContent
+            val animate = opening && engine.config.splash
+            if (!engine.loaded && !animate) return@setContent
             Sakura(engine.config) {
                 val alerts = engine.tasks.filter { it.ringing }
-                val show = opening && engine.config.splash && alerts.isEmpty()
+                val show = animate && alerts.isEmpty()
                 if (!show && opening) SideEffect { opening = false }
                 Surface(Modifier.fillMaxSize()) {
                     if (alerts.isNotEmpty()) Alerts(model, alerts)

@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.*
 
 @Composable
@@ -23,35 +24,36 @@ fun BrandSplash(finish: () -> Unit) {
         finish()
     }
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().graphicsLayer {
+    val context = LocalContext.current
+    val logo = remember(context) { requireNotNull(context.getDrawable(R.mipmap.launcher)) }
+    Box(Modifier.fillMaxSize().graphicsLayer {
         alpha = ((1f - progress.value) / .22f).coerceIn(0f, 1f)
     }.background(colors.background).pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
-    }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(176.dp), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.amane), "天音", Modifier.size(110.dp).graphicsLayer {
-                alpha = (progress.value / .32f).coerceAtMost(1f)
-            })
-            Canvas(Modifier.fillMaxSize()) {
-                val reveal = FastOutSlowInEasing.transform(((progress.value - .08f) / .62f).coerceIn(0f, 1f))
-                val radius = size.minDimension / 2
-                repeat(12) { tick ->
-                    rotate(tick * 30f) {
-                        val length = if (tick % 3 == 0) 10.dp else 5.dp
-                        drawLine(colors.primary, Offset(center.x, 3.dp.toPx()),
-                            Offset(center.x, (3.dp + length).toPx()), 2.dp.toPx(), StrokeCap.Round,
-                            alpha = (reveal * 12 - tick).coerceIn(0f, 1f))
-                    }
-                }
-                // 指针沿头像外圈滑动，避开面部。
-                rotate(-32f + 74f * reveal) {
-                    drawLine(colors.primary, Offset(center.x, radius * .22f),
-                        Offset(center.x, radius * .35f), 3.dp.toPx(), StrokeCap.Round, alpha = reveal)
+    }, contentAlignment = Alignment.Center) {
+        // 首帧直接绘制与桌面一致的自适应图标，名称和刻度单独淡入。
+        Canvas(Modifier.size(144.dp), contentDescription = "天音时钟") {
+            logo.setBounds(0, 0, size.width.toInt(), size.height.toInt())
+            logo.draw(drawContext.canvas.nativeCanvas)
+        }
+        Canvas(Modifier.size(212.dp)) {
+            val reveal = FastOutSlowInEasing.transform(((progress.value - .08f) / .62f).coerceIn(0f, 1f))
+            val radius = size.minDimension / 2
+            repeat(12) { tick ->
+                rotate(tick * 30f) {
+                    val length = if (tick % 3 == 0) 10.dp else 5.dp
+                    drawLine(colors.primary, Offset(center.x, 3.dp.toPx()),
+                        Offset(center.x, (3.dp + length).toPx()), 2.dp.toPx(), StrokeCap.Round,
+                        alpha = (reveal * 12 - tick).coerceIn(0f, 1f))
                 }
             }
+            // 指针沿头像外圈滑动，避开面部。
+            rotate(-32f + 74f * reveal) {
+                drawLine(colors.primary, Offset(center.x, radius * .15f),
+                    Offset(center.x, radius * .29f), 3.dp.toPx(), StrokeCap.Round, alpha = reveal)
+            }
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Amane Clock", Modifier.graphicsLayer {
+        Text("Amane Clock", Modifier.offset(y = 134.dp).graphicsLayer {
             alpha = ((progress.value - .18f) / .28f).coerceIn(0f, 1f)
         }, color = colors.onBackground, style = MaterialTheme.typography.headlineSmall,
             letterSpacing = 1.sp)
