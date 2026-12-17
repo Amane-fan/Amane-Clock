@@ -1,7 +1,7 @@
 # 11 缩短完整开屏前的空白
 
 **Type:** performance
-**Status:** claimed
+**Status:** resolved
 **Blocked by:** None
 
 ## 验收标准
@@ -15,3 +15,5 @@
 用户反馈 1.2.3 进入动态开屏前空白较久。ADB 未列出设备。
 
 ## Answer
+
+开屏命中外观缓存时不等待完整偏好，先提交原生完整钟面，再创建 Compose 主页。淡出需等待主页就绪，响铃和离开页面可中断。真机耗时待测。

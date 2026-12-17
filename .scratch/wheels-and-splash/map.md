@@ -33,3 +33,5 @@
 [08 背景与首次启动修正](issues/08-launch-background.md) 改用系统日夜配色，动画首帧展示完整钟面。后台更新不消耗首次桌面开屏机会。[09 交付清理](issues/09-delivery-cleanup.md) 自 1.2.2 起替代旧版归档保留规则。
 
 [10 单段开屏](issues/10-single-splash.md) 在 1.2.3 替代 07 中的静态图标方案，日夜底色后直接显示包含图标、指针与名称的完整动画。
+
+1.2.4 完成[首帧优化](issues/11-first-frame.md)和[倒计时布局](issues/12-wheel-height.md)。开屏外观单独缓存，完整配置以 DataStore 为准。先绘制完整钟面，后创建主页。倒计时滚轮按剩余视口分配高度。设备复测见验收文档。
