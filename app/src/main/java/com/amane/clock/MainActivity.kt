@@ -219,9 +219,7 @@ fun Home(model: ClockModel) {
                 .fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
             if (page == Page.TIMER && !focus) {
                 TimerEditor(model, content, warning)
-                return@key
-            }
-            Column(content, horizontalAlignment = Alignment.CenterHorizontally,
+            } else Column(content, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (warning.isNotBlank()) Text(warning)
                 if (page == Page.TIMER || page == Page.ALARMS) Checks(engine, false)
