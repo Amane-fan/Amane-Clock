@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 17、18、19、23、24
 
@@ -19,3 +19,5 @@
 ## Comments
 
 ## Answer
+
+沿用 Material 开关动画，弹窗内容增加可打断的缩放淡化与退出拦截。实际弹窗与设备返回键待测。

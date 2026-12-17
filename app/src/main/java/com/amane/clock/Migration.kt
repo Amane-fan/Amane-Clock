@@ -1,5 +1,7 @@
 package com.amane.clock
 
+import androidx.compose.ui.Modifier
+
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,13 +25,13 @@ fun Migration(engine: Engine) {
     }
     val importFile = rememberLauncherForActivityResult(OpenDocument()) { pending = it }
     Row {
-        TextButton({ export.launch("AmaneClock.json") }) { Text("导出 JSON") }
-        TextButton({ importFile.launch(arrayOf("application/json", "text/plain")) }) { Text("导入备份") }
+        TextButton({ export.launch("AmaneClock.json") }, Modifier.pressFeedback()) { Text("导出 JSON") }
+        TextButton({ importFile.launch(arrayOf("application/json", "text/plain")) }, Modifier.pressFeedback()) { Text("导入备份") }
     }
-    pending?.let { uri ->
-        AlertDialog({ pending = null }, confirmButton = {
-            TextButton({ pending = null; engine.submit { importBackup(uri) } }) { Text("确认恢复") }
-        }, dismissButton = { TextButton({ pending = null }) { Text("取消") } },
+    PopupValue(pending) { uri, motion ->
+        AlertDialog({ pending = null }, modifier = motion, confirmButton = {
+            TextButton({ pending = null; engine.submit { importBackup(uri) } }, Modifier.pressFeedback()) { Text("确认恢复") }
+        }, dismissButton = { TextButton({ pending = null }, Modifier.pressFeedback()) { Text("取消") } },
             title = { Text("替换闹钟、模板和偏好？") },
             text = { Text("运行中的倒计时会保留。请先结束响铃和贪睡。") })
     }
@@ -56,7 +58,7 @@ fun Engine.importBackup(uri: Uri) {
         alarmsToSave.forEach { save(it) }
     }
     old.forEach { alarms.cancel(action(it, "due")) }
-    configure(data.preferences.copy(boot = config.boot))
+    configure { data.preferences.copy(boot = it.boot) }
     publish()
     main.post { warning = if (invalid) "已恢复，有铃声失效，请重新选择" else "恢复完成" }
 }

@@ -4,6 +4,71 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClockTest {
+    @Test fun quickPreferenceChangesMergeAndFailureRestoresLastSavedSelection() {
+        val queue = mutableListOf<() -> Unit>()
+        val saved = mutableListOf<Config>()
+        var fail = false
+        var errors = 0
+        val settings = ConfigUpdates(Config(), { queue.add(it) }, {
+            if (fail) error("磁盘已满")
+            saved.add(it)
+        }, { errors++ })
+        settings.change { it.copy(theme = "black") }
+        settings.change { it.copy(theme = "dark") }
+        settings.change { it.copy(lastSeconds = 85) }
+        queue.removeAt(0)()
+        assertEquals("dark", saved.single().theme)
+        assertEquals(85, saved.single().lastSeconds)
+        fail = true
+        settings.change { it.copy(splash = false) }
+        queue.removeAt(0)()
+        assertTrue(settings.current.splash)
+        assertEquals(1, errors)
+        fail = false
+        settings.change { it.copy(splash = false) }
+        queue.removeAt(0)()
+        assertFalse(saved.last().splash)
+    }
+
+    @Test fun duplicateTimerSubmissionIsIgnoredUntilCompletionAndFailureCanRetry() {
+        val submission = Submission()
+        val completions = mutableListOf<(Result<String>) -> Unit>()
+        val results = mutableListOf<String>()
+        fun start() = submission.run<String>({ completions.add(it) }) {
+            results.add(it.getOrDefault("失败"))
+        }
+        start()
+        start()
+        assertEquals(1, completions.size)
+        completions.single()(Result.failure(IllegalStateException()))
+        assertFalse(submission.busy)
+        start()
+        completions.last()(Result.success("新倒计时"))
+        assertEquals(listOf("失败", "新倒计时"), results)
+        assertFalse(submission.busy)
+    }
+
+    @Test fun addingTimerSurvivesNavigationAndAlarmEditing() {
+        val session = EditorSession()
+        val config = Config(lastSeconds = 60)
+        session.newTimer(config, adding = true)
+        session.editor.name = "茶"
+        session.editor.seconds = 85
+        session.open(Page.ALARMS)
+        session.open(Page.ALARM_EDIT, config, countdown("起床", 0, 0, 0).copy(hourMinute = 480))
+        assertEquals(28800, session.editor.seconds)
+        session.editor.name = "早班"
+        session.open(Page.SETTINGS)
+        session.open(Page.TIMER)
+        assertTrue(session.isAddingTimer)
+        assertEquals("茶", session.editor.name)
+        assertEquals(85, session.editor.seconds)
+        session.newTimer(config, adding = false)
+        assertFalse(session.isAddingTimer)
+        assertEquals("", session.editor.name)
+        assertEquals(60, session.editor.seconds)
+    }
+
     @Test fun midnightPreviewAndScheduledInstantMatchOnSunday() {
         val now = java.time.ZonedDateTime.parse("2026-12-20T00:00:00+08:00")
         val alarm = countdown("周日", 0, 0, 0).copy(hourMinute = 0, days = "7")

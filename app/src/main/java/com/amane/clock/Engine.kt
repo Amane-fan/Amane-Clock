@@ -57,7 +57,14 @@ class Engine : Application() {
     var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
     var mute: (() -> Unit)? = null
-    var config by mutableStateOf(Config())
+    private val preferenceWriter = Executors.newSingleThreadExecutor()
+    private fun settings(initial: Config) = ConfigUpdates(initial,
+        { work -> preferenceWriter.execute(work) }, { persistConfig(it) }) { error ->
+        main.post { warning = "偏好保存失败，已恢复上次选择：${error.message}" }
+    }
+    private var updates by mutableStateOf(settings(Config()))
+    val config get() = updates.current
+    fun configure(update: (Config) -> Config) = updates.change(update)
     var preview by mutableStateOf<Sound?>(null)
     val previewTimeout = Runnable { stopPreview() }
     fun stopPreview() {
@@ -85,7 +92,7 @@ class Engine : Application() {
         submit {
             try {
                 val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
-                config = saved?.let { json.fromJson(it, Config::class.java) } ?: Config()
+                updates = settings(saved?.let { json.fromJson(it, Config::class.java) } ?: Config())
                 startupConfig.complete(config)
             } catch (error: Exception) {
                 startupConfig.complete(null)
@@ -93,7 +100,7 @@ class Engine : Application() {
             }
             val boot = android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1)
             if (boot != config.boot) recover(true)
-            configure(config.copy(boot = boot))
+            configure { it.copy(boot = boot) }
             publish()
         }
     }
@@ -120,10 +127,11 @@ class Engine : Application() {
     var templates by mutableStateOf(emptyList<Task>())
     fun saved(prefix: String) = db.records().all().filter { it.id.startsWith(prefix) }
         .map { json.fromJson(it.data, Task::class.java) }
-    fun begin(source: Task): Task {
+    fun begin(source: Task, rememberTone: Boolean = false): Task {
         val task = source.startCopy(SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        save(task)
-        configure(config.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399)))
+        db.runInTransaction { save(task) }
+        configure { it.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399),
+            tone = if (rememberTone) source.tone else it.tone) }
         publish()
         return task
     }
@@ -131,7 +139,9 @@ class Engine : Application() {
     fun publish() {
         val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview(); loaded = true }
-        notifyTasks(rows)
+        runCatching { notifyTasks(rows) }.onFailure {
+            main.post { warning = "任务已更新，通知刷新失败，请检查提醒权限" }
+        }
         submit { refreshExtras(rows) }
     }
 
@@ -191,12 +201,19 @@ class Engine : Application() {
                 main.post { warning = "闹钟状态已变化，本次操作未生效，请核对后重试" }
                 return false
             }
-            alarms.cancel(action(old, "due"))
-            if (updated == null) db.records().remove(old.id)
         }
-        if (updated != null) save(updated.schedule(java.time.ZonedDateTime.now(), SystemClock.elapsedRealtime()))
+        db.runInTransaction {
+            if (updated != null) save(updated.schedule(java.time.ZonedDateTime.now(), SystemClock.elapsedRealtime()))
+            else if (old != null) db.records().remove(old.id)
+        }
+        // 新任务落库与调度成功后再撤销旧事件，旧令牌已无法触发。
+        if (old != null) cancelPrevious(old)
         publish()
         return true
+    }
+
+    private fun cancelPrevious(task: Task) {
+        runCatching { alarms.cancel(action(task, "due")) }
     }
 
     fun handle(command: String, received: Long? = null, mode: String? = null) {
@@ -224,9 +241,11 @@ class Engine : Application() {
         val (op, id, token) = command.split("/")
         val task = read().target(op, id, token) ?: return
         if (!task.ringing && op in listOf("pause", "resume", "plus", "cancel")) {
-            alarms.cancel(action(task, "due"))
-            if (op == "cancel") db.records().remove(id)
-            else save(task.adjust(op, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
+            db.runInTransaction {
+                if (op == "cancel") db.records().remove(id)
+                else save(task.adjust(op, SystemClock.elapsedRealtime(), System.currentTimeMillis()))
+            }
+            cancelPrevious(task)
         }
         val finish = mapOf("stop" to "关闭", "later" to "贪睡", "timeout" to "超时", "once" to "播放结束")[op]
         if (finish != null && task.ringing) record(task) { it.copy(finish = finish) }
@@ -248,7 +267,7 @@ class Engine : Application() {
             "later" -> if (task.ringing) save(task.snooze(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
             "stop", "timeout", "once" -> if (task.ringing) {
                 if (task.hourMinute == null) db.records().remove(id)
-                else replaceAlarm(task, task.copy(enabled = task.days.isNotEmpty()))
+                else { replaceAlarm(task, task.copy(enabled = task.days.isNotEmpty())); return }
             }
         }
         publish()

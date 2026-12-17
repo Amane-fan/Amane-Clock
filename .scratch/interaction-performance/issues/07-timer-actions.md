@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 10、13、20、21、22、24
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+手动与模板启动共享提交保护，按真实结果跳转。时长和铃声合并更新，调度失败回滚。重复提交和失败重试单测通过，短计时待测。

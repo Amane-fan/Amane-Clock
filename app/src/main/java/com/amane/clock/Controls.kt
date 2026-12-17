@@ -118,10 +118,16 @@ fun Wheels(initial: Int, alarm: Boolean, modifier: Modifier = Modifier): State<W
 @Composable
 fun Focus(model: ClockModel, timers: List<Task>) {
     Header("倒计时") {
-        TextButton({ model.open(Page.TEMPLATES) }) { Text("模板") }
-        FilledIconButton({ model.open(Page.TIMER); model.isAddingTimer = true }) { Text("＋", fontSize = 22.sp) }
+        TextButton({ model.open(Page.TEMPLATES) }, Modifier.pressFeedback()) { Text("模板") }
+        FilledIconButton({ model.newTimer(true) }, Modifier.pressFeedback()) { Text("＋", fontSize = 22.sp) }
     }
     val pager = rememberPagerState(timers.indexOfFirst { it.id == model.focusId }.coerceAtLeast(0)) { timers.size }
+    val latestTimers by rememberUpdatedState(timers)
+    DisposableEffect(pager) {
+        onDispose {
+            if (model.focusId == null) model.focusId = latestTimers.getOrNull(pager.currentPage)?.id
+        }
+    }
     LaunchedEffect(model.focusId, timers) {
         val index = timers.indexOfFirst { it.id == model.focusId }
         if (index >= 0) {
@@ -150,9 +156,9 @@ fun Focus(model: ClockModel, timers: List<Task>) {
 fun Controls(model: ClockModel, task: Task) {
     Row {
         task.actions().forEach { (op, label) ->
-            if (op == "pause" || op == "resume") Button({ model.act(task, op) }) {
+            if (op == "pause" || op == "resume") Button({ model.act(task, op) }, Modifier.pressFeedback()) {
                 androidx.compose.animation.Crossfade(label, label = "计时状态") { Text(it) }
-            } else TextButton({ model.act(task, op) }) { Text(label) }
+            } else TextButton({ model.act(task, op) }, Modifier.pressFeedback()) { Text(label) }
         }
     }
 }

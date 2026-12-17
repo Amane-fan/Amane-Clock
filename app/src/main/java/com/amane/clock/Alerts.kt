@@ -60,7 +60,7 @@ fun Alerts(model: ClockModel, rows: List<Task>) {
                         }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Button({ model.act(task, "later") },
-                                Modifier.fillMaxWidth().heightIn(min = if (single) 80.dp else 68.dp),
+                                Modifier.pressFeedback().fillMaxWidth().heightIn(min = if (single) 80.dp else 68.dp),
                                 shape = RoundedCornerShape(28.dp)) {
                                 Text("贪睡  ${task.snoozeMinutes} 分钟", fontSize = 23.sp, fontWeight = FontWeight.Bold)
                             }

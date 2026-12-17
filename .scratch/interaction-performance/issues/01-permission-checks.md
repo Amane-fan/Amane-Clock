@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 2、3、4、14
 
@@ -19,3 +19,5 @@
 ## Comments
 
 ## Answer
+
+主页共享后台权限报告，前台恢复与授权结果触发重新检查。实际调度独立核验。设备往返待测。

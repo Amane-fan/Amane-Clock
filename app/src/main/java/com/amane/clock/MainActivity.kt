@@ -14,8 +14,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.core.*
-import androidx.compose.ui.draw.alpha
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,43 +27,17 @@ import java.time.format.DateTimeFormatter
 
 class ClockModel(application: android.app.Application) : androidx.lifecycle.AndroidViewModel(application) {
     val engine = application as Engine
-    var selectedTone by mutableStateOf<String?>(null)
-    fun loadReminder(t: Task) {
-        privateOnly = t.privateOnly
-        minutes = t.minutes
-        snoozeMinutes = t.snoozeMinutes
-        vibration = t.vibration
-        selectedTone = t.tone
-    }
-    var name by mutableStateOf("")
-    fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
-    var privateOnly by mutableStateOf(false)
-    var minutes by mutableIntStateOf(-1)
-    var snoozeMinutes by mutableIntStateOf(5)
-    var vibration by mutableStateOf(false)
+    val session = EditorSession()
+    val submission = Submission()
+    val alarmChoices = mutableStateMapOf<String, Boolean>()
+    val editor get() = session.editor
+    val page get() = session.page
+    val isAddingTimer get() = session.isAddingTimer
     var initialized by mutableStateOf(false)
-    var seconds by mutableIntStateOf(1800)
-    var days by mutableStateOf("")
-    var page by mutableStateOf(Page.TIMER)
-    var original by mutableStateOf<Task?>(null)
     var focusId by mutableStateOf<String?>(null)
-    var isAddingTimer by mutableStateOf(false)
-
-    fun open(target: Page, source: Task? = null) {
-        page = target
-        original = source
-        val alarm = target == Page.ALARM_EDIT
-        val config = engine.config
-        seconds = when {
-            alarm -> (source?.hourMinute ?: 480) * 60
-            source != null -> (source.duration / 1000).toInt()
-            else -> config.lastSeconds
-        }
-        days = source?.days.orEmpty()
-        name = source?.name.orEmpty()
-        loadReminder(source ?: countdown("", 0, 0, 0).copy(
-            privateOnly = if (alarm) config.alarmPrivate else config.timerPrivate, tone = config.tone))
-    }
+    fun act(t: Task, op: String) = engine.submit { handle("$op/${t.id}/${t.token}") }
+    fun open(target: Page, source: Task? = null) = session.open(target, engine.config, source)
+    fun newTimer(adding: Boolean) = session.newTimer(engine.config, adding)
 
     fun back() = open(when (page) {
         Page.ALARM_EDIT -> Page.ALARMS
@@ -73,8 +45,51 @@ class ClockModel(application: android.app.Application) : androidx.lifecycle.Andr
         else -> Page.TIMER
     })
 
-    fun draft() = countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
-        .copy(privateOnly = privateOnly, tone = selectedTone ?: engine.config.tone, minutes = minutes, snoozeMinutes = snoozeMinutes, vibration = vibration)
+    fun draft() = with(editor) {
+        countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
+            .copy(privateOnly = privateOnly, tone = selectedTone, minutes = minutes,
+                snoozeMinutes = snoozeMinutes, vibration = vibration)
+    }
+}
+
+class EditorDraft(config: Config, alarm: Boolean = false, source: Task? = null) {
+    var original by mutableStateOf(source)
+    var name by mutableStateOf(source?.name.orEmpty())
+    var seconds by mutableIntStateOf(when {
+        alarm -> (source?.hourMinute ?: 480) * 60
+        source != null -> (source.duration / 1000).toInt()
+        else -> config.lastSeconds
+    })
+    var days by mutableStateOf(source?.days.orEmpty())
+    var privateOnly by mutableStateOf(source?.privateOnly ?: if (alarm) config.alarmPrivate else config.timerPrivate)
+    var selectedTone by mutableStateOf(source?.tone ?: config.tone)
+    var minutes by mutableIntStateOf(source?.minutes ?: -1)
+    var snoozeMinutes by mutableIntStateOf(source?.snoozeMinutes ?: 5)
+    var vibration by mutableStateOf(source?.vibration ?: false)
+}
+
+class EditorSession {
+    var page by mutableStateOf(Page.TIMER)
+        private set
+    var isAddingTimer by mutableStateOf(false)
+        private set
+    var timer by mutableStateOf(EditorDraft(Config()))
+        private set
+    private var other by mutableStateOf<EditorDraft?>(null)
+    val editor get() = other ?: timer
+
+    fun newTimer(config: Config, adding: Boolean) {
+        timer = EditorDraft(config)
+        isAddingTimer = adding
+    }
+
+    fun open(target: Page, config: Config = Config(), source: Task? = null) {
+        other = when (target) {
+            Page.ALARM_EDIT, Page.TEMPLATE_EDIT -> EditorDraft(config, target == Page.ALARM_EDIT, source)
+            else -> null
+        }
+        page = target
+    }
 }
 
 enum class Page { TIMER, ALARMS, SETTINGS, TEMPLATES, TEMPLATE_EDIT, ALARM_EDIT }
@@ -154,7 +169,7 @@ class MainActivity : ReminderActivity() {
                         SideEffect { skipSplash() }
                         Alerts(model, alerts)
                     } else {
-                        Home(model, opening)
+                        PermissionProvider(engine) { Home(model, opening) }
                         if (opening && model.initialized) SideEffect { splash?.homeReady(content) }
                         if (!opening) BluetoothPermission()
                     }
@@ -169,9 +184,11 @@ private fun BluetoothPermission() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bluetooth = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-    if (android.os.Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(
-        android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-        LaunchedEffect(Unit) { bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+    LaunchedEffect(context) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }) bluetooth.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
     }
 }
 
@@ -179,18 +196,14 @@ private fun BluetoothPermission() {
 fun Home(model: ClockModel, behindSplash: Boolean) {
     val engine = model.engine
     if (!model.initialized) {
-        LaunchedEffect(Unit) { model.open(Page.TIMER); model.initialized = true }
+        LaunchedEffect(Unit) { model.newTimer(false); model.initialized = true }
         return
     }
-    val timers = engine.tasks.timers()
-    val focus = model.page == Page.TIMER && timers.isNotEmpty() && !model.isAddingTimer
-    LaunchedEffect(timers.isEmpty()) {
-        if (timers.isEmpty()) model.isAddingTimer = false
-    }
+    val data = preparePages(engine.tasks, behindSplash)
+    val timers = remember(engine.tasks) { engine.tasks.timers() }
     val mainPages = listOf(Page.TIMER, Page.ALARMS, Page.SETTINGS)
-    BackHandler(model.page !in mainPages || model.isAddingTimer) {
-        if (model.page == Page.TIMER) model.isAddingTimer = false
-        model.back()
+    BackHandler(model.page !in mainPages || (model.page == Page.TIMER && model.isAddingTimer)) {
+        if (model.page == Page.TIMER) model.newTimer(false) else model.back()
     }
     val warning = engine.warning
     LaunchedEffect(warning) {
@@ -199,39 +212,41 @@ fun Home(model: ClockModel, behindSplash: Boolean) {
             if (engine.warning == warning) engine.warning = ""
         }
     }
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Scaffold(bottomBar = {
-        if (model.page in mainPages) NavigationBar {
-            listOf("倒计时", "闹钟", "设置").forEachIndexed { i, label ->
-                NavigationBarItem(model.page == mainPages[i], {
-                    if (model.page != mainPages[i]) {
-                        model.isAddingTimer = false
-                        model.open(mainPages[i])
-                    }
-                }, { Text(label) })
-            }
-        }
+        if (model.page in mainPages) ClockNavigation(mainPages, model)
     }) { padding ->
-        val page = model.page
-        key(page, focus) {
-            val fade = remember { Animatable(if (behindSplash) 1f else 0f) }
-            LaunchedEffect(Unit) { if (fade.value < 1f) fade.animateTo(1f, tween(160)) }
-            val content = Modifier.padding(padding).imePadding().alpha(fade.value)
-                .fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
-            if (page == Page.TIMER && !focus) {
-                TimerEditor(model, content, warning)
-            } else Column(content, horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (warning.isNotBlank()) Text(warning)
-                if (page == Page.TIMER || page == Page.ALARMS) Checks(engine, false)
-                when (page) {
-                    Page.SETTINGS -> SettingsPage(engine)
-                    Page.ALARMS -> AlarmList(model)
-                    Page.TEMPLATES -> Templates(model)
-                    Page.TIMER -> Focus(model, timers)
-                    else -> Editor(model, page)
+        Box(Modifier.padding(padding).imePadding().fillMaxSize()) {
+            val target = model.page
+            if (target in mainPages) {
+                PageTransition(target) { page ->
+                    if (page == Page.TIMER) PageContent(model, page, timers, warning, data)
+                    else saved.SaveableStateProvider(page.name) { PageContent(model, page, timers, warning, data) }
                 }
-                Spacer(Modifier.height(8.dp))
+            } else key(target) { PageContent(model, target, timers, warning, data) }
+        }
+    }
+}
+
+@Composable
+private fun PageContent(model: ClockModel, page: Page, timers: List<Task>, warning: String, data: PageData) {
+    val focus = page == Page.TIMER && timers.isNotEmpty() && !model.isAddingTimer
+    key(focus) {
+        val content = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+        if (page == Page.TIMER && !focus) {
+            TimerEditor(model, content, warning)
+        } else Column(content, horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (warning.isNotBlank()) Text(warning)
+            if (page == Page.TIMER || page == Page.ALARMS) Checks(model.engine, false)
+            when (page) {
+                Page.SETTINGS -> SettingsPage(model.engine, data)
+                Page.ALARMS -> AlarmList(model, data)
+                Page.TEMPLATES -> Templates(model)
+                Page.TIMER -> Focus(model, timers)
+                else -> Editor(model, page)
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

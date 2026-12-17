@@ -25,9 +25,9 @@ fun ClockModel.preview(uri: String) {
 }
 
 @Composable
-fun TonePicker(model: ClockModel, dismiss: () -> Unit) {
+fun TonePicker(model: ClockModel, motion: Modifier, dismiss: () -> Unit) {
     val engine = model.engine
-    var chosen by remember { mutableStateOf(model.selectedTone ?: engine.config.tone) }
+    var chosen by remember { mutableStateOf(model.editor.selectedTone) }
     val choices by produceState<List<ToneChoice>?>(null, engine) {
         value = withContext(Dispatchers.IO) {
             val manager = RingtoneManager(engine)
@@ -47,7 +47,7 @@ fun TonePicker(model: ClockModel, dismiss: () -> Unit) {
         }
     }
     DisposableEffect(engine) { onDispose { engine.stopPreview() } }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("系统铃声") }, text = {
+    AlertDialog(modifier = motion, onDismissRequest = dismiss, title = { Text("系统铃声") }, text = {
         Column {
             Text("点选不会播放，点击试听检查输出。")
             if (choices == null) LinearProgressIndicator()
@@ -56,7 +56,7 @@ fun TonePicker(model: ClockModel, dismiss: () -> Unit) {
                 val tones = choices.orEmpty()
                 items(tones.size) { index ->
                     val tone = tones[index]
-                    Surface(onClick = {
+                    Surface(modifier = Modifier.pressFeedback(), onClick = {
                         engine.stopPreview()
                         chosen = tone.uri
                     }) {
@@ -70,12 +70,12 @@ fun TonePicker(model: ClockModel, dismiss: () -> Unit) {
             if (engine.warning.isNotBlank()) Text(engine.warning)
             FilledTonalButton({
                 if (engine.preview != null) engine.stopPreview() else model.preview(chosen)
-            }, Modifier.fillMaxWidth(), enabled = choices?.any { it.uri == chosen } == true) {
+            }, Modifier.pressFeedback(choices?.any { it.uri == chosen } == true).fillMaxWidth(), enabled = choices?.any { it.uri == chosen } == true) {
                 Text(if (engine.preview == null) "试听" else "停止试听")
             }
         }
     }, confirmButton = {
-        TextButton({ model.selectedTone = chosen; dismiss() },
-            enabled = choices?.any { it.uri == chosen } == true) { Text("使用铃声") }
-    }, dismissButton = { TextButton(dismiss) { Text("取消") } })
+        TextButton({ model.editor.selectedTone = chosen; dismiss() },
+            Modifier.pressFeedback(choices?.any { it.uri == chosen } == true), enabled = choices?.any { it.uri == chosen } == true) { Text("使用铃声") }
+    }, dismissButton = { TextButton(dismiss, Modifier.pressFeedback()) { Text("取消") } })
 }

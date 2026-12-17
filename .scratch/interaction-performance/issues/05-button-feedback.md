@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 15、16、19、23
 
@@ -19,3 +19,5 @@
 ## Comments
 
 ## Answer
+
+按压只影响绘制，点击仍由原控件确认。滚轮与响铃关闭手势未改。各主题触摸及取消待测。

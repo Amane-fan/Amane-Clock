@@ -29,21 +29,21 @@ fun untilAlarm(now: ZonedDateTime, next: ZonedDateTime): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AlarmList(model: ClockModel) {
+internal fun AlarmList(model: ClockModel, data: PageData) {
     val engine = model.engine
-    val alarms = engine.tasks.filter { it.hourMinute != null }.sortedBy { it.hourMinute }
+    val alarms = data.alarms
     val add = { model.open(Page.ALARM_EDIT) }
     var deleting by remember { mutableStateOf<Task?>(null) }
-    Header("闹钟") { FilledIconButton(add) { Text("＋", fontSize = 22.sp) } }
+    Header("闹钟") { FilledIconButton(add, Modifier.pressFeedback()) { Text("＋", fontSize = 22.sp) } }
     if (alarms.isEmpty()) {
         Spacer(Modifier.height(56.dp))
-        Image(painterResource(R.drawable.amane), "天音", Modifier.size(160.dp))
+        Image(painterResource(R.drawable.amane_small), "天音", Modifier.size(160.dp))
         Text("还没有闹钟")
-        Button(add) { Text("添加闹钟") }
+        Button(add, Modifier.pressFeedback()) { Text("添加闹钟") }
         return
     }
     val now = wallClock()
-    val next = alarms.nextAlarm()
+    val next = data.next
     Text(if (next == null) "暂无开启的闹钟" else untilAlarm(now, Instant.ofEpochMilli(next.end).atZone(now.zone)),
         color = MaterialTheme.colorScheme.primary)
     alarms.forEach { task ->
@@ -57,56 +57,76 @@ fun AlarmList(model: ClockModel) {
                     Text("%02d:%02d".format(minutes / 60, minutes % 60), fontSize = 36.sp)
                     Text(task.name + " · " + rule(task.days))
                 }
-                Switch(task.enabled, { engine.submit { replaceAlarm(task, task.copy(enabled = it)) } })
+                Switch(model.alarmChoices[task.id] ?: task.enabled, { model.toggleAlarm(task, it) })
             }
         }
     }
-    deleting?.let { ConfirmDelete(engine, it, { deleting = null }) }
+    PopupValue(deleting) { task, motion -> ConfirmDelete(engine, task, motion, { deleting = null }) }
 }
 
 @Composable
 fun DeleteAlarm(engine: Engine, task: Task, back: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    TextButton({ confirm = true }) { Text("删除") }
-    if (confirm) ConfirmDelete(engine, task, { confirm = false }, back)
+    TextButton({ confirm = true }, Modifier.pressFeedback()) { Text("删除") }
+    MotionPopup(confirm) { motion -> ConfirmDelete(engine, task, motion, { confirm = false }, back) }
 }
 
 @Composable
-private fun ConfirmDelete(engine: Engine, task: Task, close: () -> Unit, done: () -> Unit = {}) {
-    AlertDialog(close, title = { Text("删除「${task.name}」？") }, confirmButton = {
-        TextButton({ engine.submit { replaceAlarm(task, null) }; close(); done() }) { Text("删除") }
-    }, dismissButton = { TextButton(close) { Text("取消") } })
+private fun ConfirmDelete(engine: Engine, task: Task, motion: Modifier, close: () -> Unit, done: () -> Unit = {}) {
+    AlertDialog(close, modifier = motion, title = { Text("删除「${task.name}」？") }, confirmButton = {
+        TextButton({ engine.submit { replaceAlarm(task, null) }; close(); done() }, Modifier.pressFeedback()) { Text("删除") }
+    }, dismissButton = { TextButton(close, Modifier.pressFeedback()) { Text("取消") } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RepeatPicker(model: ClockModel) {
     var show by remember { mutableStateOf(false) }
-    TextButton({ show = true }, Modifier.fillMaxWidth()) { Text("重复   ·   ${rule(model.days)}   ›") }
-    if (!show) return
-    var days by remember { mutableStateOf(model.days.normalizedDays()) }
-    var custom by remember { mutableStateOf(days !in rules) }
-    ModalBottomSheet(onDismissRequest = { show = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-            rules.forEach { (value, label) ->
-                TextButton({ days = value; custom = false }, Modifier.fillMaxWidth()) {
-                    Text(if (!custom && value == days) "✓  $label" else label)
-                }
-            }
-            TextButton({ custom = true }, Modifier.fillMaxWidth()) { Text(if (custom) "✓  自定义" else "自定义") }
-            if (custom) Row {
-                week.forEachIndexed { i, label ->
-                    val day = '1' + i
-                    val selected = day in days
-                    Surface(onClick = { days = if (selected) days.replace(day.toString(), "") else days + day },
-                        modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
-                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { Text(label.toString()) }
+    TextButton({ show = true }, Modifier.pressFeedback().fillMaxWidth()) { Text("重复   ·   ${rule(model.editor.days)}   ›") }
+    MotionPopup(show) { motion ->
+        var days by remember { mutableStateOf(model.editor.days.normalizedDays()) }
+        var custom by remember { mutableStateOf(days !in rules) }
+        ModalBottomSheet(modifier = motion, onDismissRequest = { show = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                rules.forEach { (value, label) ->
+                    TextButton({ days = value; custom = false }, Modifier.pressFeedback().fillMaxWidth()) {
+                        Text(if (!custom && value == days) "✓  $label" else label)
                     }
                 }
+                TextButton({ custom = true }, Modifier.pressFeedback().fillMaxWidth()) { Text(if (custom) "✓  自定义" else "自定义") }
+                if (custom) Row {
+                    week.forEachIndexed { i, label ->
+                        val day = '1' + i
+                        val selected = day in days
+                        Surface(onClick = { days = if (selected) days.replace(day.toString(), "") else days + day },
+                            modifier = Modifier.pressFeedback().weight(1f), shape = MaterialTheme.shapes.medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
+                            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { Text(label.toString()) }
+                        }
+                    }
+                }
+                Button({ model.editor.days = days.normalizedDays(); show = false },
+                    Modifier.pressFeedback(!custom || days.isNotEmpty()).fillMaxWidth(), enabled = !custom || days.isNotEmpty()) { Text("确定") }
             }
-            Button({ model.days = days.normalizedDays(); show = false },
-                Modifier.fillMaxWidth(), enabled = !custom || days.isNotEmpty()) { Text("确定") }
+        }
+    }
+}
+
+// 同一闹钟仅保留最新意图，下一次改选必须沿用上次成功发布的新令牌。
+fun ClockModel.toggleAlarm(task: Task, enabled: Boolean) {
+    if (alarmChoices.put(task.id, enabled) != null) return
+    engine.submit {
+        var saved = false
+        try {
+            saved = replaceAlarm(task, task.copy(enabled = enabled))
+        } finally {
+            main.post {
+                val latest = alarmChoices.remove(task.id)
+                val current = tasks.find { it.id == task.id }
+                if (saved && current != null && !current.ringing && latest != null && latest != current.enabled) {
+                    toggleAlarm(current, latest)
+                }
+            }
         }
     }
 }

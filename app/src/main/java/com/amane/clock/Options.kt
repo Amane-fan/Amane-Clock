@@ -30,26 +30,23 @@ internal fun Engine.cachedAppearance(): Config? = with(launchPrefs) {
         dynamic = getBoolean("dynamic", false), color = getString("color", "") ?: "")
 }
 
-fun Engine.configure(value: Config) {
-    config = value
-    submit {
-        val cached = cachedAppearance()
-        val changed = cached == null || cached.splash != value.splash || cached.theme != value.theme ||
-            cached.dynamic != value.dynamic || cached.color != value.color
-        // 写入期间进程若退出，下次从权威配置恢复，避免使用过期的开屏开关。
-        if (changed && cached != null) launchPrefs.edit().clear().commit()
-        runBlocking { preferences.edit { it[configKey] = json.toJson(value) } }
-        if (changed) launchPrefs.edit().putBoolean("splash", value.splash)
-            .putString("theme", value.theme).putBoolean("dynamic", value.dynamic)
-            .putString("color", value.color).apply()
-    }
+internal fun Engine.persistConfig(value: Config) {
+    val cached = cachedAppearance()
+    val changed = cached == null || cached.splash != value.splash || cached.theme != value.theme ||
+        cached.dynamic != value.dynamic || cached.color != value.color
+    // 写入期间进程若退出，下次从权威配置恢复，避免使用过期的开屏开关。
+    if (changed && cached != null) launchPrefs.edit().clear().commit()
+    runBlocking { preferences.edit { it[configKey] = json.toJson(value) } }
+    if (changed) launchPrefs.edit().putBoolean("splash", value.splash)
+        .putString("theme", value.theme).putBoolean("dynamic", value.dynamic)
+        .putString("color", value.color).apply()
 }
 
 @Composable
 fun <T> Choices(title: String, choices: Map<T, String>, current: T, select: (T) -> Unit) {
     Text(title)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        choices.forEach { (key, label) -> FilterChip(current == key, { select(key) }, { Text(label) }) }
+        choices.forEach { (key, label) -> FilterChip(current == key, { select(key) }, { Text(label) }, Modifier.pressFeedback()) }
     }
 }
 
@@ -61,28 +58,30 @@ fun ReminderCard(model: ClockModel, rememberPrivate: (Boolean) -> Unit) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("仅耳机响铃", Modifier.weight(1f))
-            Switch(model.privateOnly, {
-                model.privateOnly = it
+            Switch(model.editor.privateOnly, {
+                model.editor.privateOnly = it
                 rememberPrivate(it)
             })
         }
         HorizontalDivider()
-        TextButton({ show = true }, Modifier.fillMaxWidth()) {
-            Text("提醒设置   ·   贪睡 ${model.snoozeMinutes} 分钟   ›")
+        TextButton({ show = true }, Modifier.pressFeedback().fillMaxWidth()) {
+            Text("提醒设置   ·   贪睡 ${model.editor.snoozeMinutes} 分钟   ›")
         }
     }
-    if (show) ModalBottomSheet(onDismissRequest = { show = false }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Tone(model)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("同时振动  ")
-                Switch(model.vibration, { model.vibration = it })
+    MotionPopup(show) { motion ->
+        ModalBottomSheet(modifier = motion, onDismissRequest = { show = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+                Tone(model)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("同时振动  ")
+                    Switch(model.editor.vibration, { model.editor.vibration = it })
+                }
+                Choices("响铃", mapOf(-1 to "默认", -2 to "一次", 0 to "持续", 1 to "1 分", 3 to "3 分", 5 to "5 分", 10 to "10 分"),
+                    model.editor.minutes) { model.editor.minutes = it }
+                Choices("贪睡", (1..30).associateWith { "$it 分" }, model.editor.snoozeMinutes) { model.editor.snoozeMinutes = it }
+                if (engine.warning.isNotBlank()) Text(engine.warning)
+                Button({ show = false }, Modifier.pressFeedback().fillMaxWidth()) { Text("完成") }
             }
-            Choices("响铃", mapOf(-1 to "默认", -2 to "一次", 0 to "持续", 1 to "1 分", 3 to "3 分", 5 to "5 分", 10 to "10 分"),
-                model.minutes) { model.minutes = it }
-            Choices("贪睡", (1..30).associateWith { "$it 分" }, model.snoozeMinutes) { model.snoozeMinutes = it }
-            if (engine.warning.isNotBlank()) Text(engine.warning)
-            Button({ show = false }, Modifier.fillMaxWidth()) { Text("完成") }
         }
     }
 }
@@ -93,18 +92,18 @@ private fun Tone(model: ClockModel) {
     val local = rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) runCatching {
             engine.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            model.selectedTone = uri.toString()
+            model.editor.selectedTone = uri.toString()
         }.onFailure { engine.warning = "无法保留访问权限，请重新选择" }
     }
     var choosing by remember { mutableStateOf(false) }
-    if (choosing) TonePicker(model) { choosing = false }
+    MotionPopup(choosing) { motion -> TonePicker(model, motion) { engine.stopPreview(); choosing = false } }
     DisposableEffect(Unit) { onDispose { engine.stopPreview() } }
     Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton({ engine.stopPreview(); choosing = true }) { Text("系统铃声") }
-        TextButton({ local.launch(arrayOf("audio/*")) }) { Text("本地音频") }
+        TextButton({ engine.stopPreview(); choosing = true }, Modifier.pressFeedback()) { Text("系统铃声") }
+        TextButton({ local.launch(arrayOf("audio/*")) }, Modifier.pressFeedback()) { Text("本地音频") }
         TextButton({
             if (engine.preview != null) engine.stopPreview()
-            else model.preview(model.selectedTone ?: engine.config.tone)
-        }) { Text(if (engine.preview == null) "立即试听" else "停止试听") }
+            else model.preview(model.editor.selectedTone)
+        }, Modifier.pressFeedback()) { Text(if (engine.preview == null) "立即试听" else "停止试听") }
     }
 }

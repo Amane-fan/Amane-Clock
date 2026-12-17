@@ -24,13 +24,13 @@ fun wallClock(): ZonedDateTime {
 @Composable
 private fun Name(model: ClockModel, fallback: String) {
     var input by remember { mutableStateOf<String?>(null) }
-    TextButton({ input = model.name }) { Text(model.name.ifBlank { "${fallback}名称（可选）" } + "  ✎") }
-    input?.let { value ->
-        AlertDialog({ input = null }, title = { Text("名称") }, text = {
+    TextButton({ input = model.editor.name }, Modifier.pressFeedback()) { Text(model.editor.name.ifBlank { "${fallback}名称（可选）" } + "  ✎") }
+    PopupValue(input) { value, motion ->
+        AlertDialog({ input = null }, modifier = motion, title = { Text("名称") }, text = {
             OutlinedTextField(value, { input = it.take(32) }, singleLine = true, placeholder = { Text(fallback) })
         }, confirmButton = {
-            TextButton({ model.name = value; input = null }) { Text("确定") }
-        }, dismissButton = { TextButton({ input = null }) { Text("取消") } })
+            TextButton({ model.editor.name = value; input = null }, Modifier.pressFeedback()) { Text("确定") }
+        }, dismissButton = { TextButton({ input = null }, Modifier.pressFeedback()) { Text("取消") } })
     }
 }
 
@@ -65,21 +65,20 @@ fun TimerEditor(model: ClockModel, modifier: Modifier, warning: String) {
 @Composable
 fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
     val engine = model.engine
-    val old = model.original
+    val old = model.editor.original
     val alarm = page == Page.ALARM_EDIT
     val timer = page == Page.TIMER
-    val back = { model.back(); model.isAddingTimer = false }
-    var saving by remember { mutableStateOf(false) }
-    var visible by remember { mutableStateOf(true) }
-    DisposableEffect(Unit) { onDispose { visible = false } }
+    val back = { if (timer) model.newTimer(false) else model.back() }
+    val input = model.editor
+    val saving = model.submission.busy
     if (alarm && old != null && !saving) {
         val current = engine.tasks.firstOrNull { it.id == old.id }
-        if (current?.token != old.token) {
-            AlertDialog(back, title = { Text("闹钟状态已变化") },
+        MotionPopup(current?.token != old.token) { motion ->
+            AlertDialog(back, modifier = motion, title = { Text("闹钟状态已变化") },
                 text = { Text("原日程已更新。继续编辑会保留草稿，保存时替换当前日程。") },
                 confirmButton = {
-                    if (current != null) TextButton({ model.original = current }) { Text("继续编辑") }
-                }, dismissButton = { TextButton(back) { Text("返回列表") } })
+                    if (current != null) TextButton({ model.editor.original = current }, Modifier.pressFeedback()) { Text("继续编辑") }
+                }, dismissButton = { TextButton(back, Modifier.pressFeedback()) { Text("返回列表") } })
         }
     }
     val title = when {
@@ -88,65 +87,55 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
         else -> if (old == null) "新建模板" else "编辑模板"
     }
     Header(title, if (timer && !model.isAddingTimer) null else back) {
-        if (timer) TextButton({ model.open(Page.TEMPLATES) }) { Text("模板") }
+        if (timer) TextButton({ model.open(Page.TEMPLATES) }, Modifier.pressFeedback()) { Text("模板") }
         if (alarm && old != null) DeleteAlarm(engine, old, back)
     }
     Name(model, if (alarm) "闹钟" else "倒计时")
-    // 重新进入空闲页时，小组件可能已经启动过另一份模板。
-    val initial = if (timer && !model.isAddingTimer) engine.config.lastSeconds else model.seconds
-    val selection = Wheels(initial, alarm, wheelModifier)
+    val selection = key(model.editor) { Wheels(model.editor.seconds, alarm, wheelModifier) }
     val (seconds, moving) = selection.value
-    SideEffect { model.seconds = seconds }
+    SideEffect { model.editor.seconds = seconds }
     val now = wallClock()
     if (alarm) {
-        val next = remember(seconds, model.days, now.toEpochSecond() / 60, now.zone) {
-            model.draft().copy(hourMinute = seconds / 60, days = model.days).next(now)
+        val next = remember(seconds, model.editor.days, now.toEpochSecond() / 60, now.zone) {
+            model.draft().copy(hourMinute = seconds / 60, days = model.editor.days).next(now)
         }
         Text(untilAlarm(now, next), color = MaterialTheme.colorScheme.primary)
         RepeatPicker(model)
     } else {
         Text("预计 ${endLabel(now, seconds)} 结束", color = MaterialTheme.colorScheme.primary)
     }
+    val useDefault = old == null && (timer || alarm)
+    if (useDefault) {
+        val privateOnly = if (alarm) engine.config.alarmPrivate else engine.config.timerPrivate
+        LaunchedEffect(input, privateOnly) { input.privateOnly = privateOnly }
+    }
     ReminderCard(model) { enabled ->
-        if (old == null && (timer || alarm)) {
-            val config = engine.config
-            engine.configure(if (alarm) config.copy(alarmPrivate = enabled) else config.copy(timerPrivate = enabled))
+        if (useDefault) engine.configure {
+            if (alarm) it.copy(alarmPrivate = enabled) else it.copy(timerPrivate = enabled)
         }
     }
     val ready = !saving && !moving && (alarm || seconds > 0)
     // 点击与重组可能相隔一帧，提交前再核对所有列和草稿。
-    fun canSubmit() = ready && !saving && selection.value == WheelSelection(seconds, false) && model.seconds == seconds
+    fun canSubmit() = ready && model.page == page && model.editor === input && selection.value == WheelSelection(seconds, false) && model.editor.seconds == seconds
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (timer) OutlinedButton({ if (canSubmit()) { model.saveTemplate(); model.open(Page.TEMPLATES) } },
-            Modifier.heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
+        if (timer) OutlinedButton({ if (canSubmit()) { model.saveTemplate() } },
+            Modifier.pressFeedback(ready).heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
         Button({
             if (!canSubmit()) return@Button
             val task = model.draft()
             when {
-                timer -> {
-                    engine.configure(engine.config.copy(tone = task.tone))
-                    model.startTimer(task)
-                }
+                timer -> model.startTimer(task)
                 alarm -> {
-                    val updated = task.copy(id = old?.id ?: task.id, name = model.name.ifBlank { "闹钟" },
-                        hourMinute = seconds / 60, days = model.days, enabled = old?.enabled ?: true)
-                    saving = true
-                    engine.submit {
-                        var saved = false
-                        try {
-                            saved = replaceAlarm(old, updated)
-                        } finally {
-                            main.post {
-                                saving = false
-                                if (saved && visible && model.page == page && model.original == old) back()
-                            }
-                        }
+                    val updated = task.copy(id = old?.id ?: task.id, name = model.editor.name.ifBlank { "闹钟" },
+                        hourMinute = seconds / 60, days = model.editor.days, enabled = old?.enabled ?: true)
+                    model.submission.submit(engine, { replaceAlarm(old, updated) }) { saved ->
+                        if (saved && model.page == page && model.editor === input) back()
                     }
                 }
-                else -> { model.saveTemplate(); model.back() }
+                else -> model.saveTemplate()
             }
-        }, Modifier.weight(1f).heightIn(min = 52.dp), enabled = ready) {
-            Text(if (timer) "开始计时" else "保存")
+        }, Modifier.pressFeedback(ready).weight(1f).heightIn(min = 52.dp), enabled = ready) {
+            Text(if (saving) "处理中…" else if (timer) "开始计时" else "保存")
         }
     }
 }

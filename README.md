@@ -1,13 +1,19 @@
-# 天音时钟 · Amane Clock 1.2.5
+# 天音时钟 · Amane Clock 1.3.0
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
 ## 安装与一键构建
 
-1. 直接将 `build/delivery/Amane-Clock-1.2.5-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
+1. 直接将 `build/delivery/Amane-Clock-1.3.0-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。构建会将 APK 按版本和构建类型复制到 `build/delivery/`，同版本同类型覆盖更新，正式交付每个新版本时，核对 APK 和附注标签后执行 `./Complete-Delivery.ps1 -Version <versionName>`，清理旧版本 APK 和 ZIP。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
+
+## 1.3.0 全局交互优化
+
+底部切页支持连续改选，返回时保留计时草稿、列表位置和展开项。提醒权限在后台检查，开关与按钮提供触摸反馈。启动计时、保存模板和闹钟期间防止重复提交，偏好写入失败会提示并恢复上次保存结果。
+
+[全局交互验收记录](docs/全局交互验收.md)列出了旧版基线和待测项目。过渡时长为设计值，实际响应速度仍需同机测量。
 
 ## 1.2.5 开屏动效
 

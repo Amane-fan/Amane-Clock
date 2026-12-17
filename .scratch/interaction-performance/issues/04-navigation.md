@@ -6,7 +6,7 @@
 
 **Blocked by:** 02 页面状态保留
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 5、6、7、8、24
 
@@ -19,3 +19,5 @@
 ## Comments
 
 ## Answer
+
+导航按顺序滑移并交叉淡化，选中背景及文字随目标变化。退出页拦截输入，快速反向和响铃抢占待测。

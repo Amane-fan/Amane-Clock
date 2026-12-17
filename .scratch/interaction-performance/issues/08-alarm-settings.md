@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 14、17、20、21、24、25
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+闹钟改选串行接续新令牌，偏好独立合并写入。快速改选、失败回退和重试单测通过，系统调度待测。

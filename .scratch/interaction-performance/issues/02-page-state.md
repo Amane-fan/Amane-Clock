@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 4、9、10、11、12、13、19
 
@@ -20,3 +20,5 @@
 ## Comments
 
 ## Answer
+
+独立保存计时草稿、列表位置和设置展开项。追加计时跨页及编辑隔离单测已通过，设备滚动与实时显示待测。
