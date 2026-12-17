@@ -58,7 +58,8 @@ fun Engine.importBackup(uri: Uri) {
         alarmsToSave.forEach { save(it) }
     }
     old.forEach { alarms.cancel(action(it, "due")) }
-    configure { data.preferences.copy(boot = it.boot) }
     publish()
-    main.post { warning = if (invalid) "已恢复，有铃声失效，请重新选择" else "恢复完成" }
+    configure(onSaved = {
+        main.post { warning = if (invalid) "已恢复，有铃声失效，请重新选择" else "恢复完成" }
+    }) { data.preferences.copy(boot = it.boot) }
 }

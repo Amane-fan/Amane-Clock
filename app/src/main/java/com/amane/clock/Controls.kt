@@ -130,10 +130,8 @@ fun Focus(model: ClockModel, timers: List<Task>) {
     }
     LaunchedEffect(model.focusId, timers) {
         val index = timers.indexOfFirst { it.id == model.focusId }
-        if (index >= 0) {
-            pager.scrollToPage(index)
-            model.focusId = null
-        }
+        if (index >= 0) pager.scrollToPage(index)
+        model.focusId = null
     }
     val now by produceState(elapsedRealtime()) {
         while (true) {

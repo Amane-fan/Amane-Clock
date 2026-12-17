@@ -6,7 +6,7 @@
 
 **Blocked by:** 09 全局性能对照与回归验收
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 关联用户故事 25
 

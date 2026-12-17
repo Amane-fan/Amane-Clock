@@ -37,11 +37,13 @@ private fun Name(model: ClockModel, fallback: String) {
 private object TimerWheelSlot
 
 @Composable
-fun TimerEditor(model: ClockModel, modifier: Modifier, warning: String) {
+fun TimerEditor(model: ClockModel, modifier: Modifier) {
     Layout(modifier = modifier.padding(bottom = 8.dp), content = {
-        if (warning.isNotBlank()) Text(warning)
         Checks(model.engine, false)
-        Editor(model, Page.TIMER, Modifier.layoutId(TimerWheelSlot))
+        // 滚轮从当前草稿恢复整格值，避免复用上一次提交或甩动中的位置。
+        CompositionLocalProvider(androidx.compose.runtime.saveable.LocalSaveableStateRegistry provides null) {
+            Editor(model, Page.TIMER, Modifier.layoutId(TimerWheelSlot))
+        }
     }) { children, constraints ->
         // 滚动容器把视口高度作为最小高度，先量其余控件，再将余量分给五行。
         val gap = 8.dp.roundToPx()
@@ -65,11 +67,11 @@ fun TimerEditor(model: ClockModel, modifier: Modifier, warning: String) {
 @Composable
 fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
     val engine = model.engine
-    val old = model.editor.original
+    val input = model.editor
+    val old = input.original
     val alarm = page == Page.ALARM_EDIT
     val timer = page == Page.TIMER
     val back = { if (timer) model.newTimer(false) else model.back() }
-    val input = model.editor
     val saving = model.submission.busy
     if (alarm && old != null && !saving) {
         val current = engine.tasks.firstOrNull { it.id == old.id }
@@ -77,7 +79,7 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
             AlertDialog(back, modifier = motion, title = { Text("闹钟状态已变化") },
                 text = { Text("原日程已更新。继续编辑会保留草稿，保存时替换当前日程。") },
                 confirmButton = {
-                    if (current != null) TextButton({ model.editor.original = current }, Modifier.pressFeedback()) { Text("继续编辑") }
+                    if (current != null) TextButton({ input.original = current }, Modifier.pressFeedback()) { Text("继续编辑") }
                 }, dismissButton = { TextButton(back, Modifier.pressFeedback()) { Text("返回列表") } })
         }
     }
@@ -91,13 +93,13 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
         if (alarm && old != null) DeleteAlarm(engine, old, back)
     }
     Name(model, if (alarm) "闹钟" else "倒计时")
-    val selection = key(model.editor) { Wheels(model.editor.seconds, alarm, wheelModifier) }
+    val selection = key(input) { Wheels(input.seconds, alarm, wheelModifier) }
     val (seconds, moving) = selection.value
-    SideEffect { model.editor.seconds = seconds }
+    SideEffect { input.seconds = seconds }
     val now = wallClock()
     if (alarm) {
-        val next = remember(seconds, model.editor.days, now.toEpochSecond() / 60, now.zone) {
-            model.draft().copy(hourMinute = seconds / 60, days = model.editor.days).next(now)
+        val next = remember(seconds, input.days, now.toEpochSecond() / 60, now.zone) {
+            model.draft().copy(hourMinute = seconds / 60, days = input.days).next(now)
         }
         Text(untilAlarm(now, next), color = MaterialTheme.colorScheme.primary)
         RepeatPicker(model)
@@ -116,7 +118,8 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
     }
     val ready = !saving && !moving && (alarm || seconds > 0)
     // 点击与重组可能相隔一帧，提交前再核对所有列和草稿。
-    fun canSubmit() = ready && model.page == page && model.editor === input && selection.value == WheelSelection(seconds, false) && model.editor.seconds == seconds
+    fun canSubmit() = ready && model.page == page && model.editor === input &&
+        selection.value == WheelSelection(seconds, false) && input.seconds == seconds
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (timer) OutlinedButton({ if (canSubmit()) { model.saveTemplate() } },
             Modifier.pressFeedback(ready).heightIn(min = 52.dp), enabled = ready) { Text("保存为模板") }
@@ -126,8 +129,8 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
             when {
                 timer -> model.startTimer(task)
                 alarm -> {
-                    val updated = task.copy(id = old?.id ?: task.id, name = model.editor.name.ifBlank { "闹钟" },
-                        hourMinute = seconds / 60, days = model.editor.days, enabled = old?.enabled ?: true)
+                    val updated = task.copy(id = old?.id ?: task.id, name = input.name.ifBlank { "闹钟" },
+                        hourMinute = seconds / 60, days = input.days, enabled = old?.enabled ?: true)
                     model.submission.submit(engine, { replaceAlarm(old, updated) }) { saved ->
                         if (saved && model.page == page && model.editor === input) back()
                     }

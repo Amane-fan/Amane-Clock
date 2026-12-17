@@ -21,8 +21,12 @@ fun ClockModel.saveTemplate() {
     val input = editor
     val task = draft().let { it.copy(id = input.original?.id ?: it.id) }
     submission.submit(engine, {
-        db.records().put(Entry("template:" + task.id, json.toJson(task)))
-        publish()
+        val library = db.runInTransaction(java.util.concurrent.Callable {
+            db.records().put(Entry("template:" + task.id, json.toJson(task)))
+            saved("template:")
+        })
+        main.post { templates = library }
+        submit { updateWidgets(read(), library) }
     }) {
         if (page == origin && editor === input) open(Page.TEMPLATES)
     }

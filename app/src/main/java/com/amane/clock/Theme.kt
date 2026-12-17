@@ -89,10 +89,11 @@ fun Appearance(engine: Engine) {
                 Switch(config.dynamic, { engine.configure { latest -> latest.copy(dynamic = it, color = "") } })
             }
             var color by remember(config.color) { mutableStateOf(config.color) }
+            val valid = color.isEmpty() || color.matches(Regex("[0-9a-fA-F]{6}"))
             OutlinedTextField(color, { color = it.take(6) }, label = { Text("自定义色 · RRGGBB") },
                 trailingIcon = {
                     TextButton({ engine.configure { latest -> latest.copy(color = color, dynamic = false) } },
-                        Modifier.pressFeedback(color.isEmpty() || color.matches(Regex("[0-9a-fA-F]{6}"))), enabled = color.isEmpty() || color.matches(Regex("[0-9a-fA-F]{6}"))) { Text("应用") }
+                        Modifier.pressFeedback(valid), enabled = valid) { Text("应用") }
                 })
             TextButton({ engine.configure { latest -> latest.copy(dynamic = false, color = "") } }, Modifier.pressFeedback()) { Text("恢复樱花粉") }
         }

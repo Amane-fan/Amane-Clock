@@ -80,7 +80,7 @@ fun ReminderCard(model: ClockModel, rememberPrivate: (Boolean) -> Unit) {
                     model.editor.minutes) { model.editor.minutes = it }
                 Choices("贪睡", (1..30).associateWith { "$it 分" }, model.editor.snoozeMinutes) { model.editor.snoozeMinutes = it }
                 if (engine.warning.isNotBlank()) Text(engine.warning)
-                Button({ show = false }, Modifier.pressFeedback().fillMaxWidth()) { Text("完成") }
+                Button({ engine.stopPreview(); show = false }, Modifier.pressFeedback().fillMaxWidth()) { Text("完成") }
             }
         }
     }

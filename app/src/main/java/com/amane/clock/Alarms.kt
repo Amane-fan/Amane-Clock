@@ -105,8 +105,9 @@ fun RepeatPicker(model: ClockModel) {
                         }
                     }
                 }
+                val valid = !custom || days.isNotEmpty()
                 Button({ model.editor.days = days.normalizedDays(); show = false },
-                    Modifier.pressFeedback(!custom || days.isNotEmpty()).fillMaxWidth(), enabled = !custom || days.isNotEmpty()) { Text("确定") }
+                    Modifier.pressFeedback(valid).fillMaxWidth(), enabled = valid) { Text("确定") }
             }
         }
     }

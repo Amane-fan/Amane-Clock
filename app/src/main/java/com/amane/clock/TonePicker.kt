@@ -47,6 +47,7 @@ fun TonePicker(model: ClockModel, motion: Modifier, dismiss: () -> Unit) {
         }
     }
     DisposableEffect(engine) { onDispose { engine.stopPreview() } }
+    val available = choices?.any { it.uri == chosen } == true
     AlertDialog(modifier = motion, onDismissRequest = dismiss, title = { Text("系统铃声") }, text = {
         Column {
             Text("点选不会播放，点击试听检查输出。")
@@ -70,12 +71,12 @@ fun TonePicker(model: ClockModel, motion: Modifier, dismiss: () -> Unit) {
             if (engine.warning.isNotBlank()) Text(engine.warning)
             FilledTonalButton({
                 if (engine.preview != null) engine.stopPreview() else model.preview(chosen)
-            }, Modifier.pressFeedback(choices?.any { it.uri == chosen } == true).fillMaxWidth(), enabled = choices?.any { it.uri == chosen } == true) {
+            }, Modifier.pressFeedback(available).fillMaxWidth(), enabled = available) {
                 Text(if (engine.preview == null) "试听" else "停止试听")
             }
         }
     }, confirmButton = {
         TextButton({ model.editor.selectedTone = chosen; dismiss() },
-            Modifier.pressFeedback(choices?.any { it.uri == chosen } == true), enabled = choices?.any { it.uri == chosen } == true) { Text("使用铃声") }
+            Modifier.pressFeedback(available), enabled = available) { Text("使用铃声") }
     }, dismissButton = { TextButton(dismiss, Modifier.pressFeedback()) { Text("取消") } })
 }

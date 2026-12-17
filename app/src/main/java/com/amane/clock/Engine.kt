@@ -64,7 +64,8 @@ class Engine : Application() {
     }
     private var updates by mutableStateOf(settings(Config()))
     val config get() = updates.current
-    fun configure(update: (Config) -> Config) = updates.change(update)
+    fun configure(onSaved: (() -> Unit)? = null, update: (Config) -> Config) =
+        updates.change(onSaved, update)
     var preview by mutableStateOf<Sound?>(null)
     val previewTimeout = Runnable { stopPreview() }
     fun stopPreview() {
@@ -129,21 +130,32 @@ class Engine : Application() {
         .map { json.fromJson(it.data, Task::class.java) }
     fun begin(source: Task, rememberTone: Boolean = false): Task {
         val task = source.startCopy(SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        db.runInTransaction { save(task) }
+        val rows = commitTasks { save(task) }
         configure { it.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399),
             tone = if (rememberTone) source.tone else it.tone) }
-        publish()
+        publish(rows)
         return task
     }
     fun read() = db.records().tasks().map { json.fromJson(it.data, Task::class.java) }
-    fun publish() {
-        val rows = read().sortedWith(compareBy({ it.end }, { it.id }))
+    // 回读也在事务内。若读取失败，回滚新记录，系统已接收的孤立令牌无法匹配。
+    private fun commitTasks(change: () -> Unit): List<Task> =
+        db.runInTransaction(java.util.concurrent.Callable {
+            change()
+            read()
+        })
+
+    fun publish(snapshot: List<Task> = read()) {
+        val rows = snapshot.sortedWith(compareBy({ it.end }, { it.id }))
         main.post { tasks = rows; if (rows.any { it.ringing }) stopPreview(); loaded = true }
         runCatching { notifyTasks(rows) }.onFailure {
             main.post { warning = "任务已更新，通知刷新失败，请检查提醒权限" }
         }
-        submit { refreshExtras(rows) }
+        // 连续操作只刷新最后一次发布对应的日志、模板和小组件。
+        val revision = ++publication
+        submit { if (revision == publication) refreshExtras(rows) }
     }
+
+    private var publication = 0L
 
     private fun refreshExtras(rows: List<Task>) {
         refreshLogs()
@@ -196,19 +208,17 @@ class Engine : Application() {
     }
 
     fun replaceAlarm(old: Task?, updated: Task?): Boolean {
-        if (old != null) {
-            if (read().none { it.id == old.id && it.token == old.token }) {
-                main.post { warning = "闹钟状态已变化，本次操作未生效，请核对后重试" }
-                return false
-            }
+        if (old != null && read().none { it.id == old.id && it.token == old.token }) {
+            main.post { warning = "闹钟状态已变化，本次操作未生效，请核对后重试" }
+            return false
         }
-        db.runInTransaction {
+        val rows = commitTasks {
             if (updated != null) save(updated.schedule(java.time.ZonedDateTime.now(), SystemClock.elapsedRealtime()))
             else if (old != null) db.records().remove(old.id)
         }
         // 新任务落库与调度成功后再撤销旧事件，旧令牌已无法触发。
         if (old != null) cancelPrevious(old)
-        publish()
+        publish(rows)
         return true
     }
 

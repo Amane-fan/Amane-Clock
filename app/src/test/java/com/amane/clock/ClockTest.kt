@@ -4,6 +4,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClockTest {
+    @Test fun restoreReportsSuccessOnlyAfterPreferencesPersist() {
+        val queue = mutableListOf<() -> Unit>()
+        var completed = 0
+        var fail = true
+        val settings = ConfigUpdates(Config(), { queue.add(it) }, { check(!fail) }, {})
+        fun restore() = settings.change(onSaved = { completed++ }) { it.copy(theme = "black") }
+        restore()
+        assertEquals(0, completed)
+        queue.removeAt(0)()
+        assertEquals(0, completed)
+        fail = false
+        restore()
+        queue.removeAt(0)()
+        assertEquals(1, completed)
+        restore()
+        assertEquals(2, completed)
+    }
+
     @Test fun quickPreferenceChangesMergeAndFailureRestoresLastSavedSelection() {
         val queue = mutableListOf<() -> Unit>()
         val saved = mutableListOf<Config>()

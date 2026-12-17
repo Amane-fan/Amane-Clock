@@ -213,31 +213,31 @@ fun Home(model: ClockModel, behindSplash: Boolean) {
         }
     }
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    Scaffold(bottomBar = {
+    Scaffold(snackbarHost = {
+        if (warning.isNotBlank()) Snackbar(Modifier.padding(12.dp)) { Text(warning) }
+    }, bottomBar = {
         if (model.page in mainPages) ClockNavigation(mainPages, model)
     }) { padding ->
         Box(Modifier.padding(padding).imePadding().fillMaxSize()) {
             val target = model.page
             if (target in mainPages) {
                 PageTransition(target) { page ->
-                    if (page == Page.TIMER) PageContent(model, page, timers, warning, data)
-                    else saved.SaveableStateProvider(page.name) { PageContent(model, page, timers, warning, data) }
+                    saved.SaveableStateProvider(page.name) { PageContent(model, page, timers, data) }
                 }
-            } else key(target) { PageContent(model, target, timers, warning, data) }
+            } else key(target) { PageContent(model, target, timers, data) }
         }
     }
 }
 
 @Composable
-private fun PageContent(model: ClockModel, page: Page, timers: List<Task>, warning: String, data: PageData) {
+private fun PageContent(model: ClockModel, page: Page, timers: List<Task>, data: PageData) {
     val focus = page == Page.TIMER && timers.isNotEmpty() && !model.isAddingTimer
     key(focus) {
         val content = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
         if (page == Page.TIMER && !focus) {
-            TimerEditor(model, content, warning)
+            TimerEditor(model, content)
         } else Column(content, horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (warning.isNotBlank()) Text(warning)
             if (page == Page.TIMER || page == Page.ALARMS) Checks(model.engine, false)
             when (page) {
                 Page.SETTINGS -> SettingsPage(model.engine, data)
