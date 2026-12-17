@@ -7,11 +7,6 @@ import android.view.View
 import android.widget.RemoteViews
 
 open class ClockWidget : AppWidgetProvider() {
-    override fun onReceive(context: Context, intent: Intent) {
-        (context.applicationContext as Engine).consumeColdStart()
-        super.onReceive(context, intent)
-    }
-
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         (context.applicationContext as Engine).submit {
