@@ -17,8 +17,14 @@ private object SilentControls : androidx.compose.ui.hapticfeedback.HapticFeedbac
 
 @Composable
 fun Sakura(config: Config, content: @Composable () -> Unit) {
-    val dark = config.dark(isSystemInDarkTheme())
-    val context = LocalContext.current
+    val colors = sakuraColors(LocalContext.current, config, isSystemInDarkTheme())
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides SilentControls) {
+        MaterialTheme(colors, content = content)
+    }
+}
+
+internal fun sakuraColors(context: android.content.Context, config: Config, systemDark: Boolean): ColorScheme {
+    val dark = config.dark(systemDark)
     val pink = Color(0xffC5678B)
     val paper = Color(0xffFFF8FA)
     val ink = Color(0xff352F33)
@@ -40,10 +46,8 @@ fun Sakura(config: Config, content: @Composable () -> Unit) {
         !dark && accent.luminance() > .42f -> lerp(accent, Color.Black, .46f)
         else -> accent
     }
-    CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides SilentControls) {
-        MaterialTheme(base.copy(primary = visible, background = bg, surface = bg,
-            onPrimary = if (visible.luminance() > .18f) Color.Black else Color.White), content = content)
-    }
+    return base.copy(primary = visible, background = bg, surface = bg,
+        onPrimary = if (visible.luminance() > .18f) Color.Black else Color.White)
 }
 
 @Composable

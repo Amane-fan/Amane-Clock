@@ -48,7 +48,7 @@ private object WheelScroll : NestedScrollConnection {
 }
 
 private fun DrawScope.drawWheelText(paint: Paint, text: String, color: Color, fontSize: Float, offset: Float) {
-    val scale = minOf(density, size.width / 72f)
+    val scale = minOf(size.height / 46f, size.width / 72f)
     paint.color = color.toArgb()
     paint.textSize = fontSize * scale
     val baseline = center.y - (paint.ascent() + paint.descent()) / 2
@@ -88,7 +88,7 @@ private fun WheelColumn(column: Wheel, pager: PagerState, step: Dp, modifier: Mo
 data class WheelSelection(val seconds: Int, val moving: Boolean)
 
 @Composable
-fun Wheels(initial: Int, alarm: Boolean): State<WheelSelection> {
+fun Wheels(initial: Int, alarm: Boolean, modifier: Modifier = Modifier): State<WheelSelection> {
     val columns = Wheel.entries.take(if (alarm) 2 else 3)
     val pages = columns.map { column ->
         rememberPagerState(120000 + column.value(initial / column.unit)) { 240000 }
@@ -101,9 +101,9 @@ fun Wheels(initial: Int, alarm: Boolean): State<WheelSelection> {
             WheelSelection(seconds, pages.any { it.isScrollInProgress || it.currentPageOffsetFraction != 0f })
         }
     }
-    val step = 46.dp
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 230.dp), contentAlignment = Alignment.Center) {
+        val step = minHeight / 5
         Box(Modifier.fillMaxWidth().height(step).background(
             colors.primary.copy(alpha = .13f), RoundedCornerShape(16.dp)))
         Row {

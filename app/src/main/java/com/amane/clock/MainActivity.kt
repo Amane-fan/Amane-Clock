@@ -1,6 +1,11 @@
 package com.amane.clock
 
 import android.os.Bundle
+import android.widget.FrameLayout
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.os.SystemClock.elapsedRealtime
 import androidx.activity.ComponentActivity
@@ -77,15 +82,22 @@ enum class Page { TIMER, ALARMS, SETTINGS, TEMPLATES, TEMPLATE_EDIT, ALARM_EDIT 
 class MainActivity : ReminderActivity() {
     private val model by viewModels<ClockModel>()
     private var opening by mutableStateOf(false)
+    private var splash: BrandSplash? = null
+
+    private fun skipSplash() {
+        opening = false
+        splash?.dismiss()
+        splash = null
+    }
 
     override fun onPause() {
-        opening = false
+        skipSplash()
         super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        opening = false
+        skipSplash()
     }
 
     override fun onStop() {
@@ -98,21 +110,53 @@ class MainActivity : ReminderActivity() {
         opening = engine.consumeColdStart() && savedInstanceState == null &&
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-        setContent {
-            // 启动窗口只提供底色，品牌画面由应用一次性绘制。
-            if (!engine.preferencesLoaded) return@setContent
-            val animate = opening && engine.config.splash
-            if (!engine.loaded && !animate) return@setContent
+        val root = FrameLayout(this)
+        setContentView(root)
+        lifecycleScope.launch {
+            val config = if (opening) engine.startupConfig.await() else null
+            if (!opening || config?.splash != true || engine.tasks.any { it.ringing }) {
+                opening = false
+                attachHome(root)
+                return@launch
+            }
+            val brand = BrandSplash(this@MainActivity, config) {
+                opening = false
+                splash = null
+            }
+            splash = brand
+            root.addView(brand)
+            // 先提交完整钟面，再在它下面创建主页，避免首帧等待整个编辑器。
+            root.doOnPreDraw {
+                if (opening) brand.start()
+                root.post { if (!isDestroyed) attachHome(root) }
+            }
+        }
+    }
+
+    private fun attachHome(root: FrameLayout) {
+        val engine = model.engine
+        val content = ComposeView(this)
+        root.addView(content, 0)
+        content.setContent {
+            if (!engine.loaded) {
+                if (engine.warning.isNotBlank()) {
+                    SideEffect { skipSplash() }
+                    Surface(Modifier.fillMaxSize()) {
+                        Box(contentAlignment = Alignment.Center) { Text(engine.warning) }
+                    }
+                }
+                return@setContent
+            }
             Sakura(engine.config) {
                 val alerts = engine.tasks.filter { it.ringing }
-                val show = animate && alerts.isEmpty()
-                if (!show && opening) SideEffect { opening = false }
                 Surface(Modifier.fillMaxSize()) {
-                    if (alerts.isNotEmpty()) Alerts(model, alerts)
-                    else {
-                        if (engine.loaded) Home(model)
-                        if (show) BrandSplash { opening = false }
-                        else if (engine.loaded) BluetoothPermission()
+                    if (alerts.isNotEmpty()) {
+                        SideEffect { skipSplash() }
+                        Alerts(model, alerts)
+                    } else {
+                        Home(model)
+                        if (opening && model.initialized) SideEffect { splash?.homeReady() }
+                        if (!opening) BluetoothPermission()
                     }
                 }
             }
@@ -171,8 +215,13 @@ fun Home(model: ClockModel) {
         key(page, focus) {
             val fade = remember { Animatable(0f) }
             LaunchedEffect(Unit) { fade.animateTo(1f, tween(160)) }
-            Column(Modifier.padding(padding).imePadding().alpha(fade.value).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            val content = Modifier.padding(padding).imePadding().alpha(fade.value)
+                .fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+            if (page == Page.TIMER && !focus) {
+                TimerEditor(model, content, warning)
+                return@key
+            }
+            Column(content, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (warning.isNotBlank()) Text(warning)
                 if (page == Page.TIMER || page == Page.ALARMS) Checks(engine, false)
@@ -180,7 +229,7 @@ fun Home(model: ClockModel) {
                     Page.SETTINGS -> SettingsPage(engine)
                     Page.ALARMS -> AlarmList(model)
                     Page.TEMPLATES -> Templates(model)
-                    Page.TIMER -> if (focus) Focus(model, timers) else Editor(model, page)
+                    Page.TIMER -> Focus(model, timers)
                     else -> Editor(model, page)
                 }
                 Spacer(Modifier.height(8.dp))

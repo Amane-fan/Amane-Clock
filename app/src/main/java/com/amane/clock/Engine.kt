@@ -29,7 +29,7 @@ abstract class ClockDb : RoomDatabase() {
 class Engine : Application() {
     val worker = Executors.newSingleThreadExecutor()
     val db by lazy { Room.databaseBuilder(this, ClockDb::class.java, "clock").build() }
-    val json = Gson()
+    val json by lazy { Gson() }
     val main = Handler(Looper.getMainLooper())
     val alarms by lazy { getSystemService(AlarmManager::class.java) }
     val notices by lazy { getSystemService(NotificationManager::class.java) }
@@ -51,8 +51,7 @@ class Engine : Application() {
         return first
     }
 
-    var preferencesLoaded by mutableStateOf(false)
-        private set
+    val startupConfig = kotlinx.coroutines.CompletableDeferred<Config?>()
     var ringVisible = false
     var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
@@ -68,18 +67,24 @@ class Engine : Application() {
     var warning by mutableStateOf("")
     override fun onCreate() {
         super.onCreate()
+        // 串行工作队列先读取开屏缓存，通知渠道建好后再恢复和发布任务。
+        submit { cachedAppearance()?.let { startupConfig.complete(it) } }
         notices.createNotificationChannel(NotificationChannel("timers", "运行中的倒计时",
             NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
         notices.createNotificationChannel(NotificationChannel("due", "到期提醒",
             NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
         submit {
-            val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
-            val previous = saved?.let { json.fromJson(it, Config::class.java) } ?: Config()
+            try {
+                val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
+                config = saved?.let { json.fromJson(it, Config::class.java) } ?: Config()
+                startupConfig.complete(config)
+            } catch (error: Exception) {
+                startupConfig.complete(null)
+                throw error
+            }
             val boot = android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1)
-            config = previous.copy(boot = boot)
-            preferencesLoaded = true
-            if (boot != previous.boot) recover(true)
-            configure(config)
+            if (boot != config.boot) recover(true)
+            configure(config.copy(boot = boot))
             publish()
         }
     }

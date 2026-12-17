@@ -20,9 +20,28 @@ val Context.preferences by preferencesDataStore("preferences")
 val configKey = stringPreferencesKey("config")
 
 
+// 仅缓存开屏所需字段，冷启动无需先初始化整个 DataStore 和 JSON 解析器。
+private val Engine.launchPrefs get() = getSharedPreferences("launch", Context.MODE_PRIVATE)
+
+internal fun Engine.cachedAppearance(): Config? = with(launchPrefs) {
+    if (!contains("splash")) return null
+    Config(splash = getBoolean("splash", true), theme = getString("theme", "system") ?: "system",
+        dynamic = getBoolean("dynamic", false), color = getString("color", "") ?: "")
+}
+
 fun Engine.configure(value: Config) {
     config = value
-    submit { runBlocking { preferences.edit { it[configKey] = json.toJson(value) } } }
+    submit {
+        val cached = cachedAppearance()
+        val changed = cached == null || cached.splash != value.splash || cached.theme != value.theme ||
+            cached.dynamic != value.dynamic || cached.color != value.color
+        // 写入期间进程若退出，下次从权威配置恢复，避免使用过期的开屏开关。
+        if (changed && cached != null) launchPrefs.edit().clear().commit()
+        runBlocking { preferences.edit { it[configKey] = json.toJson(value) } }
+        if (changed) launchPrefs.edit().putBoolean("splash", value.splash)
+            .putString("theme", value.theme).putBoolean("dynamic", value.dynamic)
+            .putString("color", value.color).apply()
+    }
 }
 
 @Composable

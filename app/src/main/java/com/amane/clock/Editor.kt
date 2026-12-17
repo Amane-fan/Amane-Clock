@@ -5,6 +5,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
@@ -32,8 +34,36 @@ private fun Name(model: ClockModel, fallback: String) {
     }
 }
 
+private object TimerWheelSlot
+
 @Composable
-fun Editor(model: ClockModel, page: Page) {
+fun TimerEditor(model: ClockModel, modifier: Modifier, warning: String) {
+    Layout(modifier = modifier.padding(bottom = 8.dp), content = {
+        if (warning.isNotBlank()) Text(warning)
+        Checks(model.engine, false)
+        Editor(model, Page.TIMER, Modifier.layoutId(TimerWheelSlot))
+    }) { children, constraints ->
+        // 滚动容器把视口高度作为最小高度，先量其余控件，再将余量分给五行。
+        val gap = 8.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val wheel = children.indexOfFirst { it.layoutId === TimerWheelSlot }
+        val measured = children.mapIndexed { i, child -> if (i == wheel) null else child.measure(loose) }
+        val fixed = measured.sumOf { it?.height ?: 0 } + gap * (children.size - 1)
+        val height = maxOf(230.dp.roundToPx(), constraints.minHeight - fixed)
+        val picker = children[wheel].measure(loose.copy(minHeight = height, maxHeight = height))
+        layout(constraints.maxWidth, fixed + height) {
+            var y = 0
+            measured.forEach { item ->
+                val row = item ?: picker
+                row.placeRelative((constraints.maxWidth - row.width) / 2, y)
+                y += row.height + gap
+            }
+        }
+    }
+}
+
+@Composable
+fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
     val engine = model.engine
     val old = model.original
     val alarm = page == Page.ALARM_EDIT
@@ -64,7 +94,7 @@ fun Editor(model: ClockModel, page: Page) {
     Name(model, if (alarm) "闹钟" else "倒计时")
     // 重新进入空闲页时，小组件可能已经启动过另一份模板。
     val initial = if (timer && !model.isAddingTimer) engine.config.lastSeconds else model.seconds
-    val selection = Wheels(initial, alarm)
+    val selection = Wheels(initial, alarm, wheelModifier)
     val (seconds, moving) = selection.value
     SideEffect { model.seconds = seconds }
     val now = wallClock()
