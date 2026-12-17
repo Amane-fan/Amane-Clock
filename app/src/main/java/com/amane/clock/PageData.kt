@@ -25,16 +25,7 @@ internal fun preparePages(tasks: List<Task>, behindSplash: Boolean): PageData {
     val data = remember(tasks) { PageData(tasks) }
     LaunchedEffect(data, behindSplash) {
         if (behindSplash) return@LaunchedEffect
-        withFrameNanos { }
-        val queue = Looper.myQueue()
-        suspendCancellableCoroutine<Unit> { pending ->
-            val idle = MessageQueue.IdleHandler {
-                pending.resume(Unit)
-                false
-            }
-            queue.addIdleHandler(idle)
-            pending.invokeOnCancellation { queue.removeIdleHandler(idle) }
-        }
+        awaitPageIdle()
         withContext(Dispatchers.Default) {
             data.next
             data.keyChoices
@@ -43,4 +34,17 @@ internal fun preparePages(tasks: List<Task>, behindSplash: Boolean): PageData {
         }
     }
     return data
+}
+
+internal suspend fun awaitPageIdle() {
+    withFrameNanos { }
+    val queue = Looper.myQueue()
+    suspendCancellableCoroutine<Unit> { pending ->
+        val idle = MessageQueue.IdleHandler {
+            pending.resume(Unit)
+            false
+        }
+        queue.addIdleHandler(idle)
+        pending.invokeOnCancellation { queue.removeIdleHandler(idle) }
+    }
 }

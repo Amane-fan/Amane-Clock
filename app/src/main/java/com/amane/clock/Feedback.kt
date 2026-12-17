@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.*
 
@@ -31,11 +30,8 @@ fun Modifier.pressFeedback(enabled: Boolean = true): Modifier = composed {
     }
     this.then(observer).drawWithContent {
         val factor = 1f - .03f * amount
-        scale(factor) {
-            this@drawWithContent.drawContent()
-            drawRoundRect(Color.Black.copy(alpha = .10f * amount),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.minDimension / 2))
-        }
+        // 控件自身负责着色，避免在圆角和触摸留白上再叠一层灰色。
+        if (factor == 1f) drawContent() else scale(factor) { this@drawWithContent.drawContent() }
     }
 }
 

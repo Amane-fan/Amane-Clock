@@ -201,7 +201,6 @@ fun Home(model: ClockModel, behindSplash: Boolean) {
     }
     val data = preparePages(engine.tasks, behindSplash)
     val timers = remember(engine.tasks) { engine.tasks.timers() }
-    val mainPages = listOf(Page.TIMER, Page.ALARMS, Page.SETTINGS)
     BackHandler(model.page !in mainPages || (model.page == Page.TIMER && model.isAddingTimer)) {
         if (model.page == Page.TIMER) model.newTimer(false) else model.back()
     }
@@ -216,12 +215,12 @@ fun Home(model: ClockModel, behindSplash: Boolean) {
     Scaffold(snackbarHost = {
         if (warning.isNotBlank()) Snackbar(Modifier.padding(12.dp)) { Text(warning) }
     }, bottomBar = {
-        if (model.page in mainPages) ClockNavigation(mainPages, model)
+        if (model.page in mainPages) ClockNavigation(model)
     }) { padding ->
         Box(Modifier.padding(padding).imePadding().fillMaxSize()) {
             val target = model.page
             if (target in mainPages) {
-                PageTransition(target) { page ->
+                PageTransition(target, behindSplash) { page ->
                     saved.SaveableStateProvider(page.name) { PageContent(model, page, timers, data) }
                 }
             } else key(target) { PageContent(model, target, timers, data) }

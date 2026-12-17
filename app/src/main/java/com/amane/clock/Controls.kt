@@ -133,8 +133,10 @@ fun Focus(model: ClockModel, timers: List<Task>) {
         if (index >= 0) pager.scrollToPage(index)
         model.focusId = null
     }
-    val now by produceState(elapsedRealtime()) {
-        while (true) {
+    val active = LocalPageActive.current
+    val now by produceState(elapsedRealtime(), active) {
+        if (active) value = elapsedRealtime()
+        while (active) {
             delay(200)
             value = elapsedRealtime()
         }

@@ -12,8 +12,10 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun wallClock(): ZonedDateTime {
-    val time by produceState(ZonedDateTime.now()) {
-        while (true) {
+    val active = LocalPageActive.current
+    val time by produceState(ZonedDateTime.now(), active) {
+        if (active) value = ZonedDateTime.now()
+        while (active) {
             delay(1000)
             value = ZonedDateTime.now()
         }

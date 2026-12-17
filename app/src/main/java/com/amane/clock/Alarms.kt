@@ -42,10 +42,7 @@ internal fun AlarmList(model: ClockModel, data: PageData) {
         Button(add, Modifier.pressFeedback()) { Text("添加闹钟") }
         return
     }
-    val now = wallClock()
-    val next = data.next
-    Text(if (next == null) "暂无开启的闹钟" else untilAlarm(now, Instant.ofEpochMilli(next.end).atZone(now.zone)),
-        color = MaterialTheme.colorScheme.primary)
+    AlarmSummary(data.next)
     alarms.forEach { task ->
         val minutes = requireNotNull(task.hourMinute)
         ElevatedCard(Modifier.fillMaxWidth().alpha(if (task.enabled) 1f else .58f)) {
@@ -62,6 +59,13 @@ internal fun AlarmList(model: ClockModel, data: PageData) {
         }
     }
     PopupValue(deleting) { task, motion -> ConfirmDelete(engine, task, motion, { deleting = null }) }
+}
+
+@Composable
+private fun AlarmSummary(next: Task?) {
+    val now = wallClock()
+    Text(if (next == null) "暂无开启的闹钟" else untilAlarm(now, Instant.ofEpochMilli(next.end).atZone(now.zone)),
+        color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
