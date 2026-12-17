@@ -1,0 +1,99 @@
+name: 发布 Android APK
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要补发的附注标签，例如 v1.3.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - name: 检查版本格式
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: 核对附注标签及提交
+        id: check
+        run: |
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag
+          commit=$(git rev-parse HEAD)
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$commit"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$commit" = "$GITHUB_SHA"
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: 测试并构建归档包
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle --no-daemon testDebugUnitTest assembleDebug
+          test -s "build/delivery/Amane-Clock-${TAG#v}-debug.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: build/delivery/*.apk
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: input
+      - name: 准备签名工具
+        run: |
+          sdkmanager "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "APK=Amane-Clock-${TAG#v}-debug.apk" >> "$GITHUB_ENV"
+      - name: 使用固定调试证书签名并核对版本
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/debug.keystore"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf '%s' "${KEYSTORE:?缺少调试签名}" | base64 --decode > "$key"
+          unset KEYSTORE
+          mkdir -p build/delivery
+          out="build/delivery/$APK"
+          apksigner sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$out" "input/$APK"
+          apksigner verify --print-certs "$out" | grep -Fx 'Signer #1 certificate SHA-256 digest: 6f5a853f4f25e3f991af42666538c38a787eb5ee4fc6028099406351939c9997'
+          aapt dump badging "$out" | grep "^package: name='com.amane.clock' " | grep -F "versionName='${TAG#v}'"
+      - name: 发布可直接下载的 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$COMMIT"
+          gh release create "$TAG" "build/delivery/$APK" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Amane Clock $TAG" --notes "适用于 Android 10 及以上。下载下方的 $APK 安装（调试签名）。"

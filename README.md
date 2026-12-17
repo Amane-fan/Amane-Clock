@@ -4,10 +4,25 @@
 
 ## 安装与一键构建
 
-1. 直接将 `build/delivery/Amane-Clock-1.3.1-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
+1. 在 [GitHub Releases](https://github.com/Amane-fan/Amane-Clock/releases/latest) 的 Assets 中下载 `.apk` 文件，或将本地归档包 `build/delivery/Amane-Clock-1.3.1-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。构建会将 APK 按版本和构建类型复制到 `build/delivery/`，同版本同类型覆盖更新，正式交付每个新版本时，核对 APK 和附注标签后执行 `./Complete-Delivery.ps1 -Version <versionName>`，清理旧版本 APK 和 ZIP。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
+
+## 发布新版本
+
+更新 `app/build.gradle` 中的 `versionName` 和 `versionCode`，提交代码并完成本地构建。以 1.3.2 为例，在构建对应的提交上创建附注标签，核对 APK 版本、文件名和标签指向后再推送。
+
+```powershell
+git tag -a v1.3.2 -m "Amane Clock 1.3.2"
+git show v1.3.2 --no-patch
+./Complete-Delivery.ps1 -Version 1.3.2
+git push origin main refs/tags/v1.3.2
+```
+
+推送 `v主版本.次版本.修订号` 标签会触发 [发布 Android APK](https://github.com/Amane-fan/Amane-Clock/actions/workflows/release.yml)。工作流运行单元测试，构建并重新签名，核验包名、版本和证书指纹后创建 Release。普通分支推送不会发布。需要补发时，在 Actions 中从 main 手动运行并输入已有附注标签。已发布的版本不会被覆盖。
+
+仓库 Actions Secret `ANDROID_DEBUG_KEYSTORE_BASE64` 保存原调试密钥库的 Base64 内容。仅发布作业使用该密钥。请从 Releases 下载安装包，构建作业的临时产物使用临时签名。
 
 ## 1.3.1 切页和按压反馈
 
