@@ -99,7 +99,7 @@ class MainActivity : ReminderActivity() {
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         setContent {
-            // 无自定义动画时保留带图标的启动背景，直到主页可以绘制。
+            // 启动窗口只提供底色，品牌画面由应用一次性绘制。
             if (!engine.preferencesLoaded) return@setContent
             val animate = opening && engine.config.splash
             if (!engine.loaded && !animate) return@setContent

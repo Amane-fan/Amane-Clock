@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.*
 fun BrandSplash(finish: () -> Unit) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        withFrameNanos { }
         progress.animateTo(1f, tween(1000, easing = LinearEasing))
         finish()
     }
@@ -42,7 +41,7 @@ fun BrandSplash(finish: () -> Unit) {
             logo.draw(drawContext.canvas.nativeCanvas)
         }
         Canvas(Modifier.size(212.dp)) {
-            val reveal = FastOutSlowInEasing.transform(((progress.value - .08f) / .62f).coerceIn(0f, 1f))
+            val reveal = FastOutSlowInEasing.transform((progress.value / .7f).coerceIn(0f, 1f))
             val radius = size.minDimension / 2
             drawCircle(colors.primary.copy(alpha = .28f), radius - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
             repeat(12) { tick ->
