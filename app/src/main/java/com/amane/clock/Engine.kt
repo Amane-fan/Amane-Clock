@@ -44,7 +44,15 @@ class Engine : Application() {
         if (bridge.isHeld) bridge.release()
     }
     // 进程的首个组件消费冷启动机会，后台唤醒后再点图标也不补播。
-    var coldStart = true
+    private var coldStart = true
+    fun consumeColdStart(): Boolean {
+        val first = coldStart
+        coldStart = false
+        return first
+    }
+
+    var preferencesLoaded by mutableStateOf(false)
+        private set
     var ringVisible = false
     var loaded by mutableStateOf(false)
     var tasks by mutableStateOf(emptyList<Task>())
@@ -68,8 +76,10 @@ class Engine : Application() {
             val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
             val previous = saved?.let { json.fromJson(it, Config::class.java) } ?: Config()
             val boot = android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1)
+            config = previous.copy(boot = boot)
+            preferencesLoaded = true
             if (boot != previous.boot) recover(true)
-            configure(previous.copy(boot = boot))
+            configure(config)
             publish()
         }
     }
@@ -236,7 +246,7 @@ class Events : BroadcastReceiver() {
         val received = System.currentTimeMillis()
         val command = intent.action ?: return
         val engine = context.applicationContext as Engine
-        engine.coldStart = false
+        engine.consumeColdStart()
         if (command.startsWith("due/")) engine.bridgeWakeup()
         val pending = goAsync()
         engine.submit {

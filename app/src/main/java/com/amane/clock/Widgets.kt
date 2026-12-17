@@ -8,7 +8,7 @@ import android.widget.RemoteViews
 
 open class ClockWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        (context.applicationContext as Engine).coldStart = false
+        (context.applicationContext as Engine).consumeColdStart()
         super.onReceive(context, intent)
     }
 

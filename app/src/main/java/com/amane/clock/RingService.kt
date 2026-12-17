@@ -26,7 +26,7 @@ class RingService : Service() {
     }
     override fun onCreate() {
         super.onCreate()
-        engine.coldStart = false
+        engine.consumeColdStart()
         val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlock, filter, Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(unlock, filter)

@@ -95,12 +95,11 @@ class MainActivity : ReminderActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val engine = model.engine
-        opening = engine.coldStart && savedInstanceState == null &&
+        opening = engine.consumeColdStart() && savedInstanceState == null &&
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
-        engine.coldStart = false
         setContent {
-            if (!engine.loaded) return@setContent
+            if (!engine.preferencesLoaded) return@setContent
             Sakura(engine.config) {
                 val alerts = engine.tasks.filter { it.ringing }
                 val show = opening && engine.config.splash && alerts.isEmpty()
@@ -108,9 +107,9 @@ class MainActivity : ReminderActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     if (alerts.isNotEmpty()) Alerts(model, alerts)
                     else {
-                        Home(model)
+                        if (engine.loaded) Home(model)
                         if (show) BrandSplash { opening = false }
-                        else BluetoothPermission()
+                        else if (engine.loaded) BluetoothPermission()
                     }
                 }
             }
@@ -212,7 +211,7 @@ class RingActivity : ReminderActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        (application as Engine).coldStart = false
+        (application as Engine).consumeColdStart()
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

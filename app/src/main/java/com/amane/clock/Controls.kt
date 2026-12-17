@@ -15,6 +15,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -45,6 +47,14 @@ private object WheelScroll : NestedScrollConnection {
         Velocity(0f, available.y)
 }
 
+private fun DrawScope.drawWheelText(paint: Paint, text: String, color: Color, fontSize: Float, offset: Float) {
+    val scale = minOf(density, size.width / 72f)
+    paint.color = color.toArgb()
+    paint.textSize = fontSize * scale
+    val baseline = center.y - (paint.ascent() + paint.descent()) / 2
+    drawContext.canvas.nativeCanvas.drawText(text, center.x + offset * scale, baseline, paint)
+}
+
 @Composable
 private fun WheelColumn(column: Wheel, pager: PagerState, step: Dp, modifier: Modifier) {
     val scope = rememberCoroutineScope()
@@ -65,20 +75,12 @@ private fun WheelColumn(column: Wheel, pager: PagerState, step: Dp, modifier: Mo
                 val distance = abs((pager.currentPage - page) + pager.currentPageOffsetFraction)
                 val color = if (distance < 1f) lerp(colors.primary, near, distance)
                     else lerp(near, far, (distance - 1f).coerceAtMost(1f))
-                val scale = minOf(density, size.width / 72f)
-                paint.color = color.toArgb()
-                paint.textSize = wheelSize(distance) * scale
-                drawContext.canvas.nativeCanvas.drawText(number, center.x - 8f * scale,
-                    center.y - (paint.ascent() + paint.descent()) / 2, paint)
+                drawWheelText(paint, number, color, wheelSize(distance), -8f)
             }
         }
         // 单位固定在选中带，所有行共用同一条数字中轴。
         Canvas(Modifier.fillMaxWidth().height(step)) {
-            val scale = minOf(density, size.width / 72f)
-            paint.textSize = 13f * scale
-            paint.color = colors.primary.toArgb()
-            drawContext.canvas.nativeCanvas.drawText(column.label, center.x + 23f * scale,
-                center.y - (paint.ascent() + paint.descent()) / 2, paint)
+            drawWheelText(paint, column.label, colors.primary, 13f, 23f)
         }
     }
 }
