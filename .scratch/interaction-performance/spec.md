@@ -1,6 +1,8 @@
 # 天音时钟 v1.3.0 · 全局交互性能优化
 
-Status: ready-for-agent
+Status: resolved
+
+开发与调试包交付已完成。真机性能及设备功能待验收，详见 docs/全局交互验收.md。
 
 ## 问题陈述
 
