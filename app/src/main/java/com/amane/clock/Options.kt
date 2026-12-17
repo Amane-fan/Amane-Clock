@@ -16,7 +16,8 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.runBlocking
 
-val Context.preferences by preferencesDataStore("preferences")
+internal const val PREFERENCES_NAME = "preferences"
+val Context.preferences by preferencesDataStore(PREFERENCES_NAME)
 val configKey = stringPreferencesKey("config")
 
 

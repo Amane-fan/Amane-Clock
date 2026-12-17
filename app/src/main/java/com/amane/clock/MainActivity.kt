@@ -106,7 +106,7 @@ class MainActivity : ReminderActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val engine = model.engine
+        val engine = application as Engine
         opening = engine.consumeColdStart() && savedInstanceState == null &&
             intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
@@ -154,8 +154,8 @@ class MainActivity : ReminderActivity() {
                         SideEffect { skipSplash() }
                         Alerts(model, alerts)
                     } else {
-                        Home(model)
-                        if (opening && model.initialized) SideEffect { splash?.homeReady() }
+                        Home(model, opening)
+                        if (opening && model.initialized) SideEffect { splash?.homeReady(content) }
                         if (!opening) BluetoothPermission()
                     }
                 }
@@ -176,7 +176,7 @@ private fun BluetoothPermission() {
 }
 
 @Composable
-fun Home(model: ClockModel) {
+fun Home(model: ClockModel, behindSplash: Boolean) {
     val engine = model.engine
     if (!model.initialized) {
         LaunchedEffect(Unit) { model.open(Page.TIMER); model.initialized = true }
@@ -213,8 +213,8 @@ fun Home(model: ClockModel) {
     }) { padding ->
         val page = model.page
         key(page, focus) {
-            val fade = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { fade.animateTo(1f, tween(160)) }
+            val fade = remember { Animatable(if (behindSplash) 1f else 0f) }
+            LaunchedEffect(Unit) { if (fade.value < 1f) fade.animateTo(1f, tween(160)) }
             val content = Modifier.padding(padding).imePadding().alpha(fade.value)
                 .fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
             if (page == Page.TIMER && !focus) {

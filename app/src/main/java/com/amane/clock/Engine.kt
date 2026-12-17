@@ -5,6 +5,7 @@ import android.content.*
 import android.os.*
 import androidx.compose.runtime.*
 import androidx.room.*
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.Executors
@@ -68,11 +69,19 @@ class Engine : Application() {
     override fun onCreate() {
         super.onCreate()
         // 串行工作队列先读取开屏缓存，通知渠道建好后再恢复和发布任务。
-        submit { cachedAppearance()?.let { startupConfig.complete(it) } }
-        notices.createNotificationChannel(NotificationChannel("timers", "运行中的倒计时",
-            NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
-        notices.createNotificationChannel(NotificationChannel("due", "到期提醒",
-            NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
+        submit {
+            val cached = cachedAppearance()
+            if (cached != null) startupConfig.complete(cached)
+            else if (!preferencesDataStoreFile(PREFERENCES_NAME).exists()) startupConfig.complete(Config())
+        }
+        submit {
+            notices.createNotificationChannels(listOf(
+                NotificationChannel("timers", "运行中的倒计时", NotificationManager.IMPORTANCE_LOW)
+                    .apply { setSound(null, null) },
+                NotificationChannel("due", "到期提醒", NotificationManager.IMPORTANCE_HIGH)
+                    .apply { setSound(null, null); enableVibration(false) }
+            ))
+        }
         submit {
             try {
                 val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }

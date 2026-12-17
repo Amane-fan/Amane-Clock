@@ -23,13 +23,22 @@ fun Sakura(config: Config, content: @Composable () -> Unit) {
     }
 }
 
+// 开屏与主页共用默认色值，展示首帧时无需先创建完整的 Material 主题。
+internal object SakuraPalette {
+    const val PINK = 0xffC5678B
+    const val PAPER = 0xffFFF8FA
+    const val INK = 0xff352F33
+    const val NIGHT = 0xff1D161A
+    const val BLUSH = 0xffF5C7D9
+}
+
 internal fun sakuraColors(context: android.content.Context, config: Config, systemDark: Boolean): ColorScheme {
     val dark = config.dark(systemDark)
-    val pink = Color(0xffC5678B)
-    val paper = Color(0xffFFF8FA)
-    val ink = Color(0xff352F33)
-    val night = Color(0xff1D161A)
-    val blush = Color(0xffF5C7D9)
+    val pink = Color(SakuraPalette.PINK)
+    val paper = Color(SakuraPalette.PAPER)
+    val ink = Color(SakuraPalette.INK)
+    val night = Color(SakuraPalette.NIGHT)
+    val blush = Color(SakuraPalette.BLUSH)
     val base = when {
         config.dynamic && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -53,7 +62,7 @@ internal fun sakuraColors(context: android.content.Context, config: Config, syst
 @Composable
 fun Header(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back == null) Image(painterResource(R.drawable.amane), "天音", Modifier.size(40.dp))
+        if (back == null) Image(painterResource(R.drawable.amane_small), "天音", Modifier.size(40.dp))
         else IconButton(back) { Text("‹", fontSize = 32.sp) }
         Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
         actions()
