@@ -18,12 +18,17 @@ private object SilentControls : androidx.compose.ui.hapticfeedback.HapticFeedbac
 }
 
 @Composable
-fun Sakura(config: Config, content: @Composable () -> Unit) {
+private fun rememberColors(config: Config): ColorScheme {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val colors = remember(context, systemDark, config.theme, config.dynamic, config.color) {
+    return remember(context, systemDark, config.theme, config.dynamic, config.color) {
         sakuraColors(context, config, systemDark)
     }
+}
+
+@Composable
+fun Sakura(config: Config, content: @Composable () -> Unit) {
+    val colors = rememberColors(config)
     CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides SilentControls) {
         MaterialTheme(colors, content = content)
     }
@@ -92,11 +97,7 @@ internal fun Config.appearanceLabel(): String {
 
 @Composable
 private fun Preview(config: Config) {
-    val context = LocalContext.current
-    val systemDark = isSystemInDarkTheme()
-    val colors = remember(context, systemDark, config.theme, config.dynamic, config.color) {
-        sakuraColors(context, config, systemDark)
-    }
+    val colors = rememberColors(config)
     Surface(Modifier.fillMaxWidth(), color = colors.background, shape = MaterialTheme.shapes.large,
         border = BorderStroke(1.dp, colors.primary), contentColor = colors.onSurface) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {

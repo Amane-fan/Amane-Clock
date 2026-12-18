@@ -52,6 +52,7 @@ fun Migration(engine: Engine) {
 // 文件提供方可能长时间无响应。只把最终冲突检查和替换交给串行任务队列。
 private fun Engine.backupFile(uri: Uri, restore: Boolean) {
     if (backupBusy) return
+    val confirmed = configRevision
     backupBusy = true
     fun finish(message: String) {
         main.post {
@@ -80,7 +81,7 @@ private fun Engine.backupFile(uri: Uri, restore: Boolean) {
                     runCatching { requireNotNull(contentResolver.openInputStream(Uri.parse(it))).close() }.isFailure
                 }
             submit {
-                runCatching { restoreBackup(data, invalid, ::finish) }
+                runCatching { restoreBackup(data, invalid, confirmed, ::finish) }
                     .onFailure { finish("恢复失败：${it.message}") }
             }
         } catch (error: Exception) {
@@ -89,7 +90,7 @@ private fun Engine.backupFile(uri: Uri, restore: Boolean) {
     }
 }
 
-private fun Engine.restoreBackup(data: Backup, invalid: Boolean, finish: (String) -> Unit) {
+private fun Engine.restoreBackup(data: Backup, invalid: Boolean, confirmed: Long, finish: (String) -> Unit) {
     val existing = read()
     val old = existing.filter { it.hourMinute != null }
     require(existing.none { it.ringing }) { "请先关闭正在响铃的提醒" }
@@ -98,6 +99,7 @@ private fun Engine.restoreBackup(data: Backup, invalid: Boolean, finish: (String
     require(data.alarms.none { it.id in ids }) { "备份闹钟与运行中的倒计时标识冲突" }
     val now = ZonedDateTime.now()
     val alarmsToSave = data.alarms.map { it.schedule(now, SystemClock.elapsedRealtime()) }
+    check(configRevision == confirmed) { "确认后偏好已变更，请重新确认恢复" }
     db.runInTransaction {
         old.forEach { db.records().remove(it.id) }
         saved("template:").forEach { db.records().remove("template:" + it.id) }
@@ -106,7 +108,16 @@ private fun Engine.restoreBackup(data: Backup, invalid: Boolean, finish: (String
     }
     old.forEach { alarms.cancel(action(it, "due")) }
     publish()
+    var changed = false
     configure(onFailure = { finish("闹钟与模板已替换，偏好保存失败，请重试") }, onSaved = {
-        finish(if (invalid) "已恢复，有铃声失效，请重新选择" else "恢复完成")
-    }) { data.preferences.copy(boot = it.boot) }
+        finish(when {
+            changed -> "闹钟与模板已替换，偏好有新改动，已保留当前偏好"
+            invalid -> "已恢复，有铃声失效，请重新选择"
+            else -> "恢复完成"
+        })
+    }) {
+        // 在偏好合并锁内再次核对，保留替换闹钟期间发生的新选择。
+        changed = configRevision != confirmed
+        if (changed) it else data.preferences.copy(boot = it.boot)
+    }
 }

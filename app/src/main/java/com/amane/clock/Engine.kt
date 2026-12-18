@@ -7,6 +7,9 @@ import androidx.compose.runtime.*
 import androidx.room.*
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.google.gson.Gson
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.Executors
 
@@ -64,6 +67,7 @@ class Engine : Application() {
         main.post { warning = "偏好保存失败，已恢复上次选择：${error.message}" }
     }
     private var updates by mutableStateOf(settings(Config()))
+    val configRevision get() = updates.revision
     val config get() = updates.current
     fun configure(onFailure: (() -> Unit)? = null, onSaved: (() -> Unit)? = null, update: (Config) -> Config) =
         updates.change(onFailure, onSaved, update)
@@ -114,20 +118,41 @@ class Engine : Application() {
         runCatching { work() }.onFailure { main.post { warning = "操作失败：${it.message}" } }
     }
 
-    val logLock = kotlinx.coroutines.sync.Mutex()
+    private val logLock = Mutex()
+    private var cleaning: Job? = null
+    @Volatile private var nextExpiry = 0L
+
+    // 发布任务只触发到期清理，不构建记录页列表，也不占用调度线程。
+    private fun cleanExpiredLogs() {
+        if (cleaning?.isActive == true || System.currentTimeMillis() < nextExpiry) return
+        cleaning = CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                logLock.withLock {
+                    val now = System.currentTimeMillis()
+                    var next = now + LOG_RETENTION_MS
+                    db.records().matching("log:").forEach { row ->
+                        val record = json.fromJson(row.data, RingRecord::class.java)
+                        if (!record.visible(now)) db.records().remove(row.id)
+                        else next = minOf(next, record.actual + LOG_RETENTION_MS + 1)
+                    }
+                    nextExpiry = next
+                }
+            }.onFailure { android.util.Log.w("Clock", "清理过期响铃记录失败", it) }
+        }
+    }
+
     fun record(t: Task, change: (RingRecord) -> RingRecord) {
         val key = "log:" + t.token
         val previous = db.records().get(key)?.let { json.fromJson(it.data, RingRecord::class.java) }
         val updated = change(previous ?: RingRecord(t.name, t.end, System.currentTimeMillis()))
         db.records().put(Entry(key, json.toJson(updated)))
     }
-    fun recentLogs(): List<RingRecord> {
+    suspend fun recentLogs(): List<RingRecord> = logLock.withLock {
         val now = System.currentTimeMillis()
-        val recent = db.records().matching("log:").mapNotNull {
+        db.records().matching("log:").mapNotNull {
             val log = json.fromJson(it.data, RingRecord::class.java)
-            if (log.visible(now)) log else { db.records().remove(it.id); null }
+            log.takeIf { it.visible(now) }
         }.sortedByDescending { it.actual }
-        return recent
     }
 
     var templates by mutableStateOf(emptyList<Task>())
@@ -162,6 +187,7 @@ class Engine : Application() {
     private var publication = 0L
 
     private fun refreshExtras(rows: List<Task>) {
+        cleanExpiredLogs()
         val library = saved("template:")
         main.post { templates = library }
         runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }

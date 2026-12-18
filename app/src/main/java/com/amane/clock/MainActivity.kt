@@ -63,9 +63,7 @@ class EditorDraft(config: Config, alarm: Boolean = false, source: Task? = null) 
     var days by mutableStateOf(source?.days.orEmpty())
     private val defaults = if (alarm) config.alarm else config.timer
     var reminder by mutableStateOf(source?.let {
-        Reminder(it.tone, it.privateOnly, if (it.minutes == -1) {
-            if (alarm) 5 else 1
-        } else it.minutes, it.snoozeMinutes, it.vibration)
+        Reminder(it.tone, it.privateOnly, if (it.minutes == -1) defaultMinutes(alarm) else it.minutes, it.snoozeMinutes, it.vibration)
     } ?: defaults)
 }
 

@@ -45,11 +45,13 @@ internal fun Engine.persistConfig(value: Config) {
 
 private typealias UpdateReminder = ((Reminder) -> Reminder) -> Unit
 
-private fun Reminder.durationLabel() = when (minutes) {
-    -2 -> "播放一次"
-    0 -> "持续响铃"
-    else -> "响铃 $minutes 分钟"
+private fun durationChoice(minutes: Int) = when (minutes) {
+    -2 -> "播放一次" to "播放结束后停止"
+    0 -> "持续响铃" to "不会自动超时"
+    else -> "响铃 $minutes 分钟" to "指定时长"
 }
+
+private fun Reminder.durationLabel() = durationChoice(minutes).first
 
 private const val protection = "不主动转到扬声器，无可用耳机时振动"
 
@@ -69,7 +71,7 @@ fun ReminderCard(model: ClockModel) {
     }
     val close = { engine.stopPreview(); show = false }
     Panel(show, close) {
-        ReminderFields(engine, value, { input.reminder = it(input.reminder) }, close)
+        ReminderFields(engine, value, { show }, { input.reminder = it(input.reminder) }, close)
     }
 }
 
@@ -91,7 +93,7 @@ fun DefaultReminders(engine: Engine) {
                 "${value.durationLabel()} · 贪睡 ${value.snoozeMinutes} 分钟", expand = true) { editing = alarm }
         }
         val close = { engine.stopPreview(); editing = null }
-        Panel(editing == alarm, close) { ReminderFields(engine, value, update, close) }
+        Panel(editing == alarm, close) { ReminderFields(engine, value, { editing == alarm }, update, close) }
     }
 }
 
@@ -119,18 +121,27 @@ private fun toneName(engine: Engine, tone: String): String {
 }
 
 @Composable
-private fun ReminderFields(engine: Engine, value: Reminder, update: UpdateReminder, close: () -> Unit) {
+private fun ReminderFields(engine: Engine, value: Reminder, visible: () -> Boolean,
+                           update: UpdateReminder, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf<Job?>(null) }
+    fun cancelCheck() {
+        checking?.cancel()
+        checking = null
+    }
     val local = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+        cancelCheck()
+        if (uri != null && visible()) checking = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     engine.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     requireNotNull(engine.contentResolver.openAssetFileDescriptor(uri, "r")).close()
                 }
-                update { it.copy(tone = uri.toString()) }
+                if (visible()) update { it.copy(tone = uri.toString()) }
             } catch (error: Exception) {
-                if (isActive) engine.warning = "无法访问音频，请重新选择"
+                if (isActive && visible()) engine.warning = "无法访问音频，请重新选择"
+            } finally {
+                if (checking === coroutineContext[Job]) checking = null
             }
         }
     }
@@ -142,10 +153,12 @@ private fun ReminderFields(engine: Engine, value: Reminder, update: UpdateRemind
         }
     }
     DisposableEffect(engine) { onDispose { engine.stopPreview() } }
+    if (checking != null) Text("正在检查音频，返回或重新选择会取消本次检查。")
     Text(toneName(engine, value.tone), style = MaterialTheme.typography.titleMedium)
     Row {
-        TextButton({ engine.stopPreview(); choosing = true }, Modifier.pressFeedback().weight(1f)) { Text("系统铃声") }
+        TextButton({ cancelCheck(); engine.stopPreview(); choosing = true }, Modifier.pressFeedback().weight(1f)) { Text("系统铃声") }
         TextButton({
+            cancelCheck()
             engine.stopPreview()
             runCatching { local.launch(arrayOf("audio/*")) }.onFailure { engine.warning = "无法打开文件选择器" }
         }, Modifier.pressFeedback().weight(1f)) { Text("本地音频") }
@@ -162,11 +175,8 @@ private fun ReminderFields(engine: Engine, value: Reminder, update: UpdateRemind
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val times = (listOf(1, 3, 5, 10) + value.minutes).filter { it > 0 }.distinct().sorted()
                 for (minutes in listOf(-2) + times + 0) {
-                    Setting(value.copy(minutes = minutes).durationLabel(), when (minutes) {
-                        -2 -> "播放结束后停止"
-                        0 -> "不会自动超时"
-                        else -> "指定时长"
-                    }, selected = value.minutes == minutes) {
+                    val (label, description) = durationChoice(minutes)
+                    Setting(label, description, selected = value.minutes == minutes) {
                         update { it.copy(minutes = minutes) }
                         duration = false
                     }
@@ -198,5 +208,6 @@ private fun ReminderFields(engine: Engine, value: Reminder, update: UpdateRemind
         }, dismissButton = { TextButton({ snooze = false }, Modifier.pressFeedback()) { Text("取消") } })
     }
     if (engine.warning.isNotBlank()) Text(engine.warning)
-    Button(close, Modifier.pressFeedback().fillMaxWidth()) { Text("完成") }
+    Button({ if (checking == null) close() }, Modifier.pressFeedback(checking == null).fillMaxWidth(),
+        enabled = checking == null) { Text(if (checking == null) "完成" else "等待音频检查…") }
 }

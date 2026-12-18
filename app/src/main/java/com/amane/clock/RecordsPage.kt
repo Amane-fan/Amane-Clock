@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.withLock
 
 private val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 private fun Long?.time(zone: ZoneId) = this?.let { stamp.format(Instant.ofEpochMilli(it).atZone(zone)) } ?: "未记录"
@@ -43,10 +42,8 @@ internal fun RecordsPage(engine: Engine, back: () -> Unit) {
     LaunchedEffect(active, retry, zone) {
         if (!active) return@LaunchedEffect
         groups = withContext(Dispatchers.IO) {
-            engine.logLock.withLock {
-                runCatching {
-                    engine.recentLogs().groupBy { Instant.ofEpochMilli(it.actual).atZone(zone).toLocalDate() }
-                }
+            runCatching {
+                engine.recentLogs().groupBy { Instant.ofEpochMilli(it.actual).atZone(zone).toLocalDate() }
             }
         }
     }

@@ -2,17 +2,27 @@ package com.amane.clock
 
 import com.google.gson.*
 
+internal fun defaultMinutes(alarm: Boolean) = if (alarm) 5 else 1
+
 data class Reminder(val tone: String = "", val privateOnly: Boolean = false,
-                    val minutes: Int = 1, val snoozeMinutes: Int = 5, val vibration: Boolean = false) {
+                    val minutes: Int = defaultMinutes(false), val snoozeMinutes: Int = 5, val vibration: Boolean = false) {
     fun valid() = (tone.isEmpty() || tone.startsWith("content://") && tone.length > 10) &&
         (minutes == -2 || minutes in 0..60) && snoozeMinutes in 1..30
 }
 
 data class Config(val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
     val theme: String = "system", val color: String = "", val dynamic: Boolean = false,
-    val timer: Reminder = Reminder(), val alarm: Reminder = Reminder(minutes = 5),
+    val timer: Reminder = Reminder(), val alarm: Reminder = Reminder(minutes = defaultMinutes(true)),
     val format: Int = 2, val preset: Boolean = false, val lastSeconds: Int = 1800,
     val splash: Boolean = true) {
+    fun valid() = format == 2 && lastSeconds in 1..86399 && quick in 1..86399000 &&
+        theme in listOf("system", "light", "dark", "black") &&
+        (color.isEmpty() || color.matches(Regex("[0-9a-fA-F]{6}"))) &&
+        (!preset || color in presets && !dynamic) &&
+        (!dynamic || color.isEmpty()) &&
+        timer.valid() && alarm.valid() &&
+        key in listOf("volume", "stop", "later", "mute")
+
     fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
 }
 
@@ -33,7 +43,7 @@ private fun migratePreferences(prefs: JsonObject) {
     val tone = prefs.remove("tone").asJsonPrimitive.also { require(it.isString) }.asString
     for (kind in listOf("timer", "alarm")) {
         val output = prefs.remove(kind + "Private").asJsonPrimitive.also { require(it.isBoolean) }
-        prefs.add(kind, settingsJson.toJsonTree(Reminder(tone, output.asBoolean, if (kind == "timer") 1 else 5)))
+        prefs.add(kind, settingsJson.toJsonTree(Reminder(tone, output.asBoolean, defaultMinutes(kind == "alarm"))))
     }
     prefs.addProperty("format", 2)
     prefs.addProperty("preset", false)
@@ -44,7 +54,7 @@ internal fun decodeConfig(raw: String): Config {
     if (!prefs.has("format")) migratePreferences(prefs)
     val json = settingsJson
     val config = json.fromJson(prefs, Config::class.java)
-    require(json.toJsonTree(config) == prefs && Backup(2, emptyList(), emptyList(), config).valid())
+    require(json.toJsonTree(config) == prefs && config.valid())
     return config
 }
 
@@ -63,13 +73,7 @@ fun decodeBackup(raw: String): Backup {
 data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
     fun valid(): Boolean {
         val all = alarms + templates
-        return version == 2 && preferences.format == 2 && preferences.lastSeconds in 1..86399 && preferences.quick in 1..86399000 &&
-            preferences.theme in listOf("system", "light", "dark", "black") &&
-            (preferences.color.isEmpty() || preferences.color.matches(Regex("[0-9a-fA-F]{6}"))) &&
-            (!preferences.preset || preferences.color in presets && !preferences.dynamic) &&
-            (!preferences.dynamic || preferences.color.isEmpty()) &&
-            preferences.timer.valid() && preferences.alarm.valid() &&
-            preferences.key in listOf("volume", "stop", "later", "mute") &&
+        return version == 2 && preferences.valid() &&
             alarms.all { it.hourMinute != null && it.hourMinute in 0..1439 } &&
             templates.all { it.hourMinute == null && it.duration in 1..86399000 } &&
             listOf(alarms, templates).all { rows -> rows.distinctBy { it.id }.size == rows.size } && all.all { t ->
@@ -84,13 +88,15 @@ fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(
     tasks.filter { it.hourMinute != null }.map { it.copy(ringing = false, triggered = 0,
         deadline = 0, end = 0, snoozed = false) }, templates, config.copy(boot = -1))
 
+internal const val LOG_RETENTION_MS = 604800000L
+
 data class RingRecord(val name: String, val planned: Long, val actual: Long,
                       val result: String? = "输出未确认", val finish: String? = "未结束",
                       val received: Long? = null, val serviceAt: Long? = null,
                       val playAt: Long? = null, val screenAt: Long? = null, val mode: String? = null) {
     val deliveryDelay get() = received?.minus(planned)
     val toPlayback get() = received?.let { playAt?.minus(it) }
-    fun visible(now: Long) = now - actual <= 604800000L
+    fun visible(now: Long) = now - actual <= LOG_RETENTION_MS
 }
 
 fun List<Task>.target(op: String, id: String, token: String) = firstOrNull {
@@ -179,7 +185,7 @@ data class Task(val name: String, val duration: Long, val deadline: Long, val en
     }
 
     fun limitMs() = when (minutes) {
-        -1 -> if (hourMinute == null) 60000L else 300000L
+        -1 -> defaultMinutes(hourMinute != null) * 60000L
         0, -2 -> Long.MAX_VALUE
         else -> minutes * 60000L
     }

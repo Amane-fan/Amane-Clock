@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClockTest {
+    @Test fun slowRestoreRejectsEvenWhenUserChangedASettingBack() {
+        val queue = mutableListOf<() -> Unit>()
+        val prefs = ConfigUpdates(Config(), { queue.add(it) }, {}, { throw it })
+        val confirmed = prefs.revision
+        prefs.change { it.copy(splash = false) }
+        prefs.change { it.copy(splash = true) }
+        assertNotEquals(confirmed, prefs.revision)
+        assertEquals(1, queue.size)
+    }
+
     @Test fun appearanceSourceSurvivesBackupEvenWhenCustomHexMatchesPreset() {
         val saved = Config(theme = "black", color = "A78BCA", preset = true, splash = false)
         val custom = saved.copy(preset = false)

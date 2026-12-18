@@ -11,6 +11,8 @@ class ConfigUpdates(
 ) {
     var current by mutableStateOf(initial)
         private set
+    @Volatile var revision = 0L
+        private set
     private var saved = initial
     private var pending = false
     private var rejection: (() -> Unit)? = null
@@ -27,6 +29,7 @@ class ConfigUpdates(
             completion = onSaved
             rejection = onFailure
         }
+        if (current != next) revision++
         current = next
         if (!pending) {
             pending = true
@@ -48,6 +51,7 @@ class ConfigUpdates(
                     completion = null
                     if (result.isSuccess) done?.invoke()
                     else result.exceptionOrNull()?.let {
+                        revision++
                         current = saved
                         failed(it)
                         reject?.invoke()

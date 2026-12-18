@@ -37,7 +37,6 @@ internal fun Engine.togglePreview(scope: CoroutineScope, reminder: Reminder) {
                 preview = Sound(this@togglePreview, sample, source)
                 source = null
                 preview?.start()
-
             }
         } catch (error: Exception) {
             if (isActive) {
