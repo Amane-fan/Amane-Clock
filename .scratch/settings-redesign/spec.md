@@ -1,6 +1,6 @@
 # 天音时钟 · 设置与提醒面板改版
 
-Status: ready-for-agent
+Status: claimed
 
 ## 问题陈述
 
