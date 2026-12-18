@@ -108,16 +108,7 @@ fun Editor(model: ClockModel, page: Page, wheelModifier: Modifier = Modifier) {
     } else {
         Text("预计 ${endLabel(now, seconds)} 结束", color = MaterialTheme.colorScheme.primary)
     }
-    val useDefault = old == null && (timer || alarm)
-    if (useDefault) {
-        val privateOnly = if (alarm) engine.config.alarmPrivate else engine.config.timerPrivate
-        LaunchedEffect(input, privateOnly) { input.privateOnly = privateOnly }
-    }
-    ReminderCard(model) { enabled ->
-        if (useDefault) engine.configure {
-            if (alarm) it.copy(alarmPrivate = enabled) else it.copy(timerPrivate = enabled)
-        }
-    }
+    ReminderCard(model)
     val ready = !saving && !moving && (alarm || seconds > 0)
     // 点击与重组可能相隔一帧，提交前再核对所有列和草稿。
     fun canSubmit() = ready && model.page == page && model.editor === input &&

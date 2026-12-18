@@ -1,6 +1,8 @@
 package com.amane.clock
 
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
@@ -19,9 +21,10 @@ private data class PermissionReport(
 private fun queryPermissions(engine: Engine): PermissionReport {
     val issues = buildList {
         if (!engine.exact()) add("无法准时调度，提醒可能延迟" to Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-        if (!engine.notices.areNotificationsEnabled())
+        val notifications = engine.notices.areNotificationsEnabled()
+        if (!notifications)
             add("通知受限" to Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-        else if (engine.notices.getNotificationChannel("due").importance < android.app.NotificationManager.IMPORTANCE_HIGH)
+        if ((engine.notices.getNotificationChannel("due")?.importance ?: 0) < android.app.NotificationManager.IMPORTANCE_HIGH)
             add("到期通知需设为高重要性" to Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
         if (Build.VERSION.SDK_INT >= 34 && !engine.notices.canUseFullScreenIntent())
             add("全屏受限" to Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
@@ -83,14 +86,24 @@ fun Checks(engine: Engine, settings: Boolean = true) {
         Button({ permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }, Modifier.pressFeedback()) { Text("允许提醒通知") }
     }
     val checks = if (settings) report.issues else report.issues.filterNot {
-        it.second == Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+        it.second == Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS ||
+            (it.second == Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS &&
+                report.issues.any { issue -> issue.second == Settings.ACTION_APP_NOTIFICATION_SETTINGS })
     }
     if (!settings && checks.isEmpty()) return
-    TextButton({ expanded = !expanded }, Modifier.pressFeedback()) {
+    if (!settings) TextButton({ expanded = !expanded }, Modifier.pressFeedback()) {
         Text(if (checks.isEmpty()) "提醒权限" else "提醒权限 · ${checks.size} 项待检查")
     }
+    if (settings) Text(if (checks.isEmpty()) "没有需要处理的项目" else "需要处理 · ${checks.size} 项")
     checks.forEach { (label, action) ->
-        if (expanded) {
+        if (settings || expanded) {
+            if (settings) Text(when (action) {
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS -> "通知被关闭，提醒可能不可见。"
+                Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS -> "重要性不足可能无法弹出到期通知。"
+                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT -> "锁屏时可能无法打开响铃界面。"
+                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS -> "后台耗电限制可能延误提醒。"
+                else -> "未允许精确闹钟，系统可能推迟调度。"
+            })
             TextButton({
                 val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 when (action) {
@@ -100,55 +113,37 @@ fun Checks(engine: Engine, settings: Boolean = true) {
                     Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS -> Unit
                     else -> intent.data = Uri.parse("package:${engine.packageName}")
                 }
-                runCatching { engine.startActivity(intent) }.onFailure { engine.warning = "请在系统设置中搜索 $label" }
+                runCatching { engine.startActivity(intent) }.onFailure { engine.warning = "请在系统设置 → 应用 → 天音时钟中检查 $label" }
             }, Modifier.pressFeedback()) { Text("$label · 去设置") }
         }
     }
-    if (expanded) Text("vivo 待核对 · 请在设置搜索自启动、后台耗电管理，允许天音自启动和后台高耗电。")
-
-    if (expanded) {
-        Text("若熄屏只亮屏，可选授予「显示在其他应用上层」，用于补开仍在响铃的页面。不会解除屏幕锁。vivo 还需核对后台弹出界面和锁屏通知权限。")
+    if (settings) {
+        val normal = buildMap {
+            if (Build.VERSION.SDK_INT >= 31) put(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "精确闹钟")
+            put(Settings.ACTION_APP_NOTIFICATION_SETTINGS, "应用通知")
+            put(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, "到期通知重要性")
+            if (Build.VERSION.SDK_INT >= 34) put(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "全屏提醒")
+            put(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, "不受电池优化限制")
+        }.filterKeys { action -> checks.none { it.second == action } }
+        if (normal.isNotEmpty()) Group("检查正常") {
+            normal.values.forEach { Text("✓  $it", Modifier.padding(12.dp)) }
+        }
+    }
+    if (settings || expanded) {
+        Text("可选增强 · 允许显示在其他应用上层，仅尝试补开仍在响铃的页面。不会解除屏幕锁，系统仍可能拦截。")
         val allowed = report.overlay
         TextButton({
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${engine.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { engine.startActivity(intent) }.onFailure { engine.warning = "请在设置中搜索悬浮窗权限" }
         }, Modifier.pressFeedback()) { Text(if (allowed) "锁屏与解锁补开已授权 · 管理" else "可选 · 允许锁屏与解锁补开") }
+        Text("vivo 设备指南 · 请在系统设置中搜索并手动核对自启动、后台耗电管理（允许后台高耗电）、后台弹出界面和锁屏通知。")
     }
 }
 
 @Composable
-internal fun SettingsPage(engine: Engine, data: PageData) {
-    Header("设置")
-    Appearance(engine)
-    Choices("提醒偏好 · 音量键", data.keyChoices,
-        engine.config.key) { engine.configure { config -> config.copy(key = it) } }
-    Checks(engine)
-    Text("数据管理")
-    Migration(engine)
-    var history by rememberSaveable { mutableStateOf(false) }
-    androidx.compose.foundation.layout.Column {
-        TextButton({ history = !history; if (history) engine.submit { refreshLogs() } }, Modifier.pressFeedback()) { Text("七天响铃记录") }
-        if (history) engine.logs.forEach {
-            val format = data.logFormat
-            val detail = data.detailFormat
-            fun stamp(time: Long?) = time?.let { value -> detail.format(value) } ?: "未记录"
-            Text(buildString {
-                appendLine("${it.name} · 计划 ${format.format(it.planned)}")
-                if (it.received != null) {
-                    appendLine("${it.mode ?: "提醒"} · 收到 ${stamp(it.received)}（偏差 ${it.deliveryDelay} ms）")
-                    appendLine("服务 ${stamp(it.serviceAt)} · 页面 ${stamp(it.screenAt)}")
-                    append("播放请求 ${stamp(it.playAt)}")
-                    it.toPlayback?.let { delay -> append("（收到后 $delay ms）") }
-                    appendLine()
-                }
-                appendLine("触发 ${stamp(it.actual)} · ${it.finish}")
-                append(it.result)
-            })
-            HorizontalDivider()
-        }
-    }
-    var about by rememberSaveable { mutableStateOf(false) }
-    TextButton({ about = !about }, Modifier.pressFeedback()) { Text("关于天音时钟") }
-    if (about) Text("天音时钟 · ${BuildConfig.VERSION_NAME} · 本地离线运行")
+internal fun permissionSummary(): String {
+    val result = LocalReport.current ?: return "检查中…"
+    val report = result.getOrNull() ?: return "检查失败，进入重试"
+    return if (report.issues.isEmpty()) "可检测项正常" else "${report.issues.size} 项待处理"
 }

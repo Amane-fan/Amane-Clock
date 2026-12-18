@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 fun ClockModel.startTimer(source: Task) {
     val origin = page
     val draft = session.timer
-    submission.submit(engine, { begin(source, rememberTone = origin == Page.TIMER) }) { started ->
+    submission.submit(engine, { begin(source) }) { started ->
         focusId = started.id
         if (session.timer === draft) newTimer(false)
         if (origin == Page.TEMPLATES && page == origin) open(Page.TIMER)

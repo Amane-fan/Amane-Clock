@@ -13,16 +13,20 @@ class ConfigUpdates(
         private set
     private var saved = initial
     private var pending = false
+    private var rejection: (() -> Unit)? = null
     private var completion: (() -> Unit)? = null
 
     @Synchronized
-    fun change(onSaved: (() -> Unit)? = null, update: (Config) -> Config) {
+    fun change(onFailure: (() -> Unit)? = null, onSaved: (() -> Unit)? = null, update: (Config) -> Config) {
         val next = update(current)
         if (next == current && !pending) {
             onSaved?.invoke()
             return
         }
-        if (onSaved != null) completion = onSaved
+        if (onSaved != null) {
+            completion = onSaved
+            rejection = onFailure
+        }
         current = next
         if (!pending) {
             pending = true
@@ -39,11 +43,14 @@ class ConfigUpdates(
                 if (value == current) {
                     pending = false
                     val done = completion
+                    val reject = rejection
+                    rejection = null
                     completion = null
                     if (result.isSuccess) done?.invoke()
                     else result.exceptionOrNull()?.let {
                         current = saved
                         failed(it)
+                        reject?.invoke()
                     }
                     return
                 }

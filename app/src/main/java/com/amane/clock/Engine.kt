@@ -15,7 +15,7 @@ data class Entry(@PrimaryKey val id: String, val data: String)
 
 @Dao
 interface Records {
-    @Query("SELECT * FROM Entry") fun all(): List<Entry>
+    @Query("SELECT * FROM Entry WHERE id LIKE :prefix || '%'") fun matching(prefix: String): List<Entry>
     @Query("SELECT * FROM Entry WHERE id = :id") fun get(id: String): Entry?
     @Query("SELECT * FROM Entry WHERE id NOT LIKE '%:%'") fun tasks(): List<Entry>
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun put(row: Entry)
@@ -28,6 +28,7 @@ abstract class ClockDb : RoomDatabase() {
 }
 
 class Engine : Application() {
+    var backupBusy by mutableStateOf(false)
     val worker = Executors.newSingleThreadExecutor()
     val db by lazy { Room.databaseBuilder(this, ClockDb::class.java, "clock").build() }
     val json by lazy { Gson() }
@@ -64,11 +65,14 @@ class Engine : Application() {
     }
     private var updates by mutableStateOf(settings(Config()))
     val config get() = updates.current
-    fun configure(onSaved: (() -> Unit)? = null, update: (Config) -> Config) =
-        updates.change(onSaved, update)
+    fun configure(onFailure: (() -> Unit)? = null, onSaved: (() -> Unit)? = null, update: (Config) -> Config) =
+        updates.change(onFailure, onSaved, update)
     var preview by mutableStateOf<Sound?>(null)
     val previewTimeout = Runnable { stopPreview() }
+    var preparing by mutableStateOf<kotlinx.coroutines.Job?>(null)
     fun stopPreview() {
+        preparing?.cancel()
+        preparing = null
         main.removeCallbacks(previewTimeout)
         preview?.close()
         preview = null
@@ -93,7 +97,7 @@ class Engine : Application() {
         submit {
             try {
                 val saved = kotlinx.coroutines.runBlocking { preferences.data.first()[configKey] }
-                updates = settings(saved?.let { json.fromJson(it, Config::class.java) } ?: Config())
+                updates = settings(saved?.let { decodeConfig(it) } ?: Config())
                 startupConfig.complete(config)
             } catch (error: Exception) {
                 startupConfig.complete(null)
@@ -110,29 +114,29 @@ class Engine : Application() {
         runCatching { work() }.onFailure { main.post { warning = "操作失败：${it.message}" } }
     }
 
-    var logs by mutableStateOf(emptyList<RingRecord>())
+    val logLock = kotlinx.coroutines.sync.Mutex()
     fun record(t: Task, change: (RingRecord) -> RingRecord) {
         val key = "log:" + t.token
         val previous = db.records().get(key)?.let { json.fromJson(it.data, RingRecord::class.java) }
         val updated = change(previous ?: RingRecord(t.name, t.end, System.currentTimeMillis()))
         db.records().put(Entry(key, json.toJson(updated)))
     }
-    fun refreshLogs() {
-        val recent = db.records().all().filter { it.id.startsWith("log:") }.mapNotNull {
+    fun recentLogs(): List<RingRecord> {
+        val now = System.currentTimeMillis()
+        val recent = db.records().matching("log:").mapNotNull {
             val log = json.fromJson(it.data, RingRecord::class.java)
-            if (log.visible(System.currentTimeMillis())) log else { db.records().remove(it.id); null }
+            if (log.visible(now)) log else { db.records().remove(it.id); null }
         }.sortedByDescending { it.actual }
-        main.post { logs = recent }
+        return recent
     }
 
     var templates by mutableStateOf(emptyList<Task>())
-    fun saved(prefix: String) = db.records().all().filter { it.id.startsWith(prefix) }
+    fun saved(prefix: String) = db.records().matching(prefix)
         .map { json.fromJson(it.data, Task::class.java) }
-    fun begin(source: Task, rememberTone: Boolean = false): Task {
+    fun begin(source: Task): Task {
         val task = source.startCopy(SystemClock.elapsedRealtime(), System.currentTimeMillis())
         val rows = commitTasks { save(task) }
-        configure { it.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399),
-            tone = if (rememberTone) source.tone else it.tone) }
+        configure { it.copy(lastSeconds = (source.duration / 1000).toInt().coerceIn(1, 86399)) }
         publish(rows)
         return task
     }
@@ -158,7 +162,6 @@ class Engine : Application() {
     private var publication = 0L
 
     private fun refreshExtras(rows: List<Task>) {
-        refreshLogs()
         val library = saved("template:")
         main.post { templates = library }
         runCatching { updateWidgets(rows, library) }.onFailure { main.post { warning = "桌面小组件更新失败" } }

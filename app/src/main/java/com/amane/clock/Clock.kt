@@ -1,54 +1,91 @@
 package com.amane.clock
 
-data class Config(val tone: String = "", val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
+import com.google.gson.*
+
+data class Reminder(val tone: String = "", val privateOnly: Boolean = false,
+                    val minutes: Int = 1, val snoozeMinutes: Int = 5, val vibration: Boolean = false) {
+    fun valid() = (tone.isEmpty() || tone.startsWith("content://") && tone.length > 10) &&
+        (minutes == -2 || minutes in 0..60) && snoozeMinutes in 1..30
+}
+
+data class Config(val quick: Long = 300000, val key: String = "volume", val boot: Int = -1,
     val theme: String = "system", val color: String = "", val dynamic: Boolean = false,
-    val timerPrivate: Boolean = false, val alarmPrivate: Boolean = false, val lastSeconds: Int = 1800,
+    val timer: Reminder = Reminder(), val alarm: Reminder = Reminder(minutes = 5),
+    val format: Int = 2, val preset: Boolean = false, val lastSeconds: Int = 1800,
     val splash: Boolean = true) {
     fun dark(system: Boolean) = theme == "dark" || theme == "black" || theme == "system" && system
 }
 
-fun Backup.encode(): String = com.google.gson.Gson().toJson(this)
+private val settingsJson = GsonBuilder().setStrictness(Strictness.STRICT).create()
 
-fun decodeBackup(raw: String): Backup {
-    val json = com.google.gson.Gson()
-    val tree = com.google.gson.JsonParser.parseString(raw)
-    // 旧版没有这组三个字段，仍严格检查其余字段及新格式完整性。
-    val prefs = tree.asJsonObject.getAsJsonObject("preferences")
-    if (listOf("timerPrivate", "alarmPrivate", "lastSeconds").none { prefs.has(it) }) {
+fun Backup.encode(): String = settingsJson.toJson(this)
+
+private fun migratePreferences(prefs: JsonObject) {
+    require(listOf("timer", "alarm", "format", "preset").none(prefs::has))
+    val grouped = listOf("timerPrivate", "alarmPrivate", "lastSeconds")
+    if (grouped.none(prefs::has)) {
+        require(!prefs.has("splash"))
         prefs.addProperty("timerPrivate", false)
         prefs.addProperty("alarmPrivate", false)
         prefs.addProperty("lastSeconds", 1800)
     }
     if (!prefs.has("splash")) prefs.addProperty("splash", true)
+    val tone = prefs.remove("tone").asJsonPrimitive.also { require(it.isString) }.asString
+    for (kind in listOf("timer", "alarm")) {
+        val output = prefs.remove(kind + "Private").asJsonPrimitive.also { require(it.isBoolean) }
+        prefs.add(kind, settingsJson.toJsonTree(Reminder(tone, output.asBoolean, if (kind == "timer") 1 else 5)))
+    }
+    prefs.addProperty("format", 2)
+    prefs.addProperty("preset", false)
+}
+
+internal fun decodeConfig(raw: String): Config {
+    val prefs = settingsJson.fromJson(raw, JsonObject::class.java)
+    if (!prefs.has("format")) migratePreferences(prefs)
+    val json = settingsJson
+    val config = json.fromJson(prefs, Config::class.java)
+    require(json.toJsonTree(config) == prefs && Backup(2, emptyList(), emptyList(), config).valid())
+    return config
+}
+
+fun decodeBackup(raw: String): Backup {
+    val json = settingsJson
+    val tree = settingsJson.fromJson(raw, JsonObject::class.java)
+    if (tree.get("version") == JsonPrimitive(1)) {
+        migratePreferences(tree.getAsJsonObject("preferences"))
+        tree.addProperty("version", 2)
+    }
     val data = json.fromJson(tree, Backup::class.java)
-    require(data.valid() && json.toJsonTree(data) == tree) { "无效备份或版本不支持" }
+    require(json.toJsonTree(data) == tree && data.valid()) { "无效备份或版本不支持" }
     return data
 }
 
 data class Backup(val version: Int, val alarms: List<Task>, val templates: List<Task>, val preferences: Config) {
     fun valid(): Boolean {
         val all = alarms + templates
-        return version == 1 && preferences.lastSeconds in 1..86399 && preferences.quick in 1..86399000 &&
+        return version == 2 && preferences.format == 2 && preferences.lastSeconds in 1..86399 && preferences.quick in 1..86399000 &&
             preferences.theme in listOf("system", "light", "dark", "black") &&
             (preferences.color.isEmpty() || preferences.color.matches(Regex("[0-9a-fA-F]{6}"))) &&
-            (preferences.tone.isEmpty() || preferences.tone.startsWith("content://")) &&
+            (!preferences.preset || preferences.color in presets && !preferences.dynamic) &&
+            (!preferences.dynamic || preferences.color.isEmpty()) &&
+            preferences.timer.valid() && preferences.alarm.valid() &&
             preferences.key in listOf("volume", "stop", "later", "mute") &&
             alarms.all { it.hourMinute != null && it.hourMinute in 0..1439 } &&
             templates.all { it.hourMinute == null && it.duration in 1..86399000 } &&
             listOf(alarms, templates).all { rows -> rows.distinctBy { it.id }.size == rows.size } && all.all { t ->
                 t.name.isNotBlank() && t.days.all { it in '1'..'7' } && t.minutes in -2..60 &&
-                    t.snoozeMinutes in 1..30 && !t.ringing && t.paused == null &&
+                    t.snoozeMinutes in 1..30 && !t.ringing && !t.snoozed && t.paused == null &&
                     t.id.matches(Regex("[a-f0-9-]{36}")) && (t.tone.isEmpty() || t.tone.startsWith("content://"))
             }
     }
 }
 
-fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(1,
+fun backupOf(tasks: List<Task>, templates: List<Task>, config: Config) = Backup(2,
     tasks.filter { it.hourMinute != null }.map { it.copy(ringing = false, triggered = 0,
         deadline = 0, end = 0, snoozed = false) }, templates, config.copy(boot = -1))
 
 data class RingRecord(val name: String, val planned: Long, val actual: Long,
-                      val result: String = "输出未确认", val finish: String = "未结束",
+                      val result: String? = "输出未确认", val finish: String? = "未结束",
                       val received: Long? = null, val serviceAt: Long? = null,
                       val playAt: Long? = null, val screenAt: Long? = null, val mode: String? = null) {
     val deliveryDelay get() = received?.minus(planned)

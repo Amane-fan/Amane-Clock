@@ -25,7 +25,6 @@ fun Alerts(model: ClockModel, rows: List<Task>) {
         val opened = System.currentTimeMillis()
         model.engine.submit {
             rows.forEach { t -> record(t) { it.copy(screenAt = it.screenAt ?: opened) } }
-            refreshLogs()
         }
     }
     val colors = MaterialTheme.colorScheme

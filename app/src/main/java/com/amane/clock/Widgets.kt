@@ -20,7 +20,7 @@ class QuickWidget : ClockWidget()
 
 fun Engine.updateWidgets(rows: List<Task>, library: List<Task>) {
     val manager = AppWidgetManager.getInstance(this)
-    val selected = db.records().all().associate { it.id to it.data }
+    val selected = db.records().matching("widget:").associate { it.id to it.data }
     for (provider in listOf(AlarmWidget::class.java, TimerWidget::class.java, QuickWidget::class.java)) {
         for (id in manager.getAppWidgetIds(ComponentName(this, provider))) {
             val view = RemoteViews(packageName, R.layout.widget)

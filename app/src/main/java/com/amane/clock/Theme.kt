@@ -1,6 +1,6 @@
 package com.amane.clock
 
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
 
 import android.os.Build
 import androidx.compose.foundation.*
@@ -19,7 +19,11 @@ private object SilentControls : androidx.compose.ui.hapticfeedback.HapticFeedbac
 
 @Composable
 fun Sakura(config: Config, content: @Composable () -> Unit) {
-    val colors = sakuraColors(LocalContext.current, config, isSystemInDarkTheme())
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val colors = remember(context, systemDark, config.theme, config.dynamic, config.color) {
+        sakuraColors(context, config, systemDark)
+    }
     CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides SilentControls) {
         MaterialTheme(colors, content = content)
     }
@@ -58,6 +62,8 @@ internal fun sakuraColors(context: android.content.Context, config: Config, syst
         else -> accent
     }
     return base.copy(primary = visible, background = bg, surface = bg,
+        secondaryContainer = if (config.color.isEmpty()) base.secondaryContainer else lerp(bg, visible, .24f),
+        onSecondaryContainer = if (config.color.isEmpty()) base.onSecondaryContainer else base.onSurface,
         onPrimary = if (visible.luminance() > .18f) Color.Black else Color.White)
 }
 
@@ -65,37 +71,112 @@ internal fun sakuraColors(context: android.content.Context, config: Config, syst
 fun Header(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back == null) Image(painterResource(R.drawable.amane_small), "天音", Modifier.size(40.dp))
-        else IconButton(back, Modifier.pressFeedback()) { Text("‹", fontSize = 32.sp) }
+        else IconButton(back, Modifier.pressFeedback().semantics { contentDescription = "返回" }) { Text("‹", fontSize = 32.sp) }
         Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
         actions()
+    }
+}
+
+internal val presets = mapOf("" to "樱花粉", "A78BCA" to "薰衣紫", "78ACDD" to "晴空蓝",
+    "74B9A3" to "薄荷绿", "EAA17C" to "蜜桃橙", "9299AA" to "月光灰")
+private val modes = mapOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色", "black" to "纯黑")
+
+internal fun Config.appearanceLabel(): String {
+    val source = when {
+        dynamic -> if (Build.VERSION.SDK_INT >= 31) "动态取色" else "动态取色不可用，使用樱花粉"
+        preset || color.isEmpty() -> presets[color]
+        else -> "自定义 #$color"
+    }
+    return "${modes[theme]} · $source"
+}
+
+@Composable
+private fun Preview(config: Config) {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val colors = remember(context, systemDark, config.theme, config.dynamic, config.color) {
+        sakuraColors(context, config, systemDark)
+    }
+    Surface(Modifier.fillMaxWidth(), color = colors.background, shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, colors.primary), contentColor = colors.onSurface) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("07:30", style = MaterialTheme.typography.displayMedium, color = colors.primary)
+            Surface(color = colors.primary, contentColor = colors.onPrimary,
+                shape = MaterialTheme.shapes.medium) {
+                Text("工作日闹钟", Modifier.padding(10.dp))
+            }
+        }
     }
 }
 
 @Composable
 fun Appearance(engine: Engine) {
     val config = engine.config
-    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    TextButton({ open = !open }, Modifier.pressFeedback()) { Text("外观") }
-    androidx.compose.animation.AnimatedVisibility(open) {
-        Column {
-            Choices("主题", mapOf("system" to "系统", "light" to "浅色", "dark" to "深色", "black" to "纯黑"),
-                config.theme) { engine.configure { latest -> latest.copy(theme = it) } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("开屏动画  ")
-                Switch(config.splash, { engine.configure { latest -> latest.copy(splash = it) } })
-            }
-            if (Build.VERSION.SDK_INT >= 31) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("动态取色  ")
-                Switch(config.dynamic, { engine.configure { latest -> latest.copy(dynamic = it, color = "") } })
-            }
-            var color by remember(config.color) { mutableStateOf(config.color) }
-            val valid = color.isEmpty() || color.matches(Regex("[0-9a-fA-F]{6}"))
-            OutlinedTextField(color, { color = it.take(6) }, label = { Text("自定义色 · RRGGBB") },
-                trailingIcon = {
-                    TextButton({ engine.configure { latest -> latest.copy(color = color, dynamic = false) } },
-                        Modifier.pressFeedback(valid), enabled = valid) { Text("应用") }
-                })
-            TextButton({ engine.configure { latest -> latest.copy(dynamic = false, color = "") } }, Modifier.pressFeedback()) { Text("恢复樱花粉") }
+    var custom by remember { mutableStateOf(false) }
+    Preview(config)
+    Text(config.appearanceLabel())
+    Group("显示模式") {
+        modes.forEach { (mode, title) ->
+            Setting(title, selected = config.theme == mode) { engine.configure { it.copy(theme = mode) } }
         }
+    }
+    Group("配色") {
+        if (Build.VERSION.SDK_INT >= 31) Setting("动态取色", "使用系统配色", selected = config.dynamic) {
+            engine.configure { it.copy(dynamic = true, color = "", preset = false) }
+        }
+        presets.forEach { (hex, name) ->
+            val sample = Color(android.graphics.Color.parseColor("#" + hex.ifEmpty { "C5678B" }))
+            Setting(name, selected = !config.dynamic && (config.preset || hex.isEmpty()) && config.color == hex,
+                swatch = sample) {
+                engine.configure { it.copy(color = hex, dynamic = false, preset = hex.isNotEmpty()) }
+            }
+        }
+        Setting("自定义颜色", if (!config.preset && config.color.isNotEmpty()) "当前 #${config.color}" else "调色或输入六位色值",
+            expand = true) { custom = true }
+    }
+    TextButton({ engine.configure { it.copy(dynamic = false, color = "", preset = false) } },
+        Modifier.pressFeedback()) { Text("恢复樱花粉") }
+    Panel(custom, { custom = false }) {
+        ColorPicker(config, { custom = false }) { hex ->
+            if (custom) {
+                custom = false
+                engine.configure { it.copy(color = hex, dynamic = false, preset = false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPicker(config: Config, cancel: () -> Unit, apply: (String) -> Unit) {
+    var hex by remember { mutableStateOf(config.color.ifEmpty { "C5678B" }) }
+    var rgb by remember { mutableIntStateOf(hex.toInt(16)) }
+    val valid = hex.matches(Regex("[0-9a-fA-F]{6}"))
+    val preview = rgb.toString(16).padStart(6, '0').uppercase()
+    Preview(config.copy(color = preview, dynamic = false, preset = false))
+    OutlinedTextField(hex, {
+        hex = it
+        if (it.matches(Regex("[0-9a-fA-F]{6}"))) rgb = it.toInt(16)
+    }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("颜色 · RRGGBB") }, isError = !valid)
+    if (!valid) Text("请输入六位 0–9 或 A–F，不含 #。预览保留上次有效颜色。")
+    listOf("红", "绿", "蓝").forEachIndexed { index, name ->
+        val shift = 16 - index * 8
+        val channel = (rgb shr shift) and 255
+        val mask = (255 shl shift).inv()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$name $channel", Modifier.widthIn(min = 64.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                val low = rgb and mask
+                Spacer(Modifier.fillMaxWidth().height(16.dp).background(Brush.horizontalGradient(
+                    listOf(Color(low or 0xff000000.toInt()), Color(low or mask.inv() or 0xff000000.toInt())))))
+                Slider(channel.toFloat(), {
+                    rgb = (rgb and mask) or (it.toInt() shl shift)
+                    hex = rgb.toString(16).padStart(6, '0').uppercase()
+                }, Modifier.semantics { contentDescription = name }, valueRange = 0f..255f)
+            }
+        }
+    }
+    Row {
+        TextButton(cancel, Modifier.pressFeedback()) { Text("取消") }
+        Button({ if (valid) apply(preview) }, Modifier.pressFeedback(valid), enabled = valid) { Text("应用颜色") }
     }
 }

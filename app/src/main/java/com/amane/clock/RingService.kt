@@ -106,7 +106,8 @@ private fun AudioDeviceInfo.knownSpeaker(engine: Engine) = runCatching {
         android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO)
 }.getOrDefault(false)
 
-class Sound(val engine: Engine, val task: Task) {
+class Sound(val engine: Engine, val task: Task,
+            private val previewSource: android.content.res.AssetFileDescriptor? = null) {
     private val manager = engine.getSystemService(AudioManager::class.java)
     private val vibrator = engine.getSystemService(Vibrator::class.java)
     private var player: MediaPlayer? = null
@@ -155,9 +156,8 @@ class Sound(val engine: Engine, val task: Task) {
         if (!task.ringing) return
         engine.submit {
             read().filter { it.ringing }.forEach { t ->
-                record(t) { it.copy(result = it.result + " → " + message, playAt = it.playAt ?: playAt) }
+                record(t) { it.copy(result = (it.result ?: "未记录") + " → " + message, playAt = it.playAt ?: playAt) }
             }
-            refreshLogs()
         }
     }
     private fun buzz() {
@@ -209,7 +209,8 @@ class Sound(val engine: Engine, val task: Task) {
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             p.setVolume(0f, 0f)
-            p.setDataSource(engine, if (task.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
+            if (previewSource != null) p.setDataSource(previewSource)
+            else p.setDataSource(engine, if (task.tone.isEmpty()) android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
                 else android.net.Uri.parse(task.tone))
             // 静音探测期间循环，避免短铃声在确认输出前自然结束。
             p.isLooping = true
@@ -290,7 +291,8 @@ class Sound(val engine: Engine, val task: Task) {
         closed = true
         focus?.let { manager.abandonAudioFocusRequest(it) }
         manager.unregisterAudioDeviceCallback(devices)
-        engine.unregisterReceiver(noisy)
+        runCatching { engine.unregisterReceiver(noisy) }
+        runCatching { previewSource?.close() }
         handler.removeCallbacksAndMessages(null)
         silence()
         vibration.close()

@@ -6,7 +6,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 关联用户故事 15–20、42–46
 
@@ -24,3 +24,7 @@
 - [ ] 滚轮拖动、甩动和点选不受整行反馈干扰。滑动取消点击，连续点完成、开始或保存不重复提交任务。
 
 ## Comments
+
+## Answer
+
+三个编辑入口共用提醒面板。选铃与试听分离，加入时长选项及 1 到 30 分钟贪睡滚轮。真机交互与性能待任务 11 验收。

@@ -4,12 +4,86 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClockTest {
+    @Test fun appearanceSourceSurvivesBackupEvenWhenCustomHexMatchesPreset() {
+        val saved = Config(theme = "black", color = "A78BCA", preset = true, splash = false)
+        val custom = saved.copy(preset = false)
+        for (value in listOf(saved, custom, custom.copy(color = "000000"), custom.copy(color = "ffffff"))) {
+            val restored = decodeBackup(backupOf(emptyList(), emptyList(), value).encode()).preferences
+            assertEquals(value, restored)
+            assertEquals(value, decodeConfig(com.google.gson.Gson().toJson(value)))
+        }
+        assertEquals("纯黑 · 薰衣紫", saved.appearanceLabel())
+        assertEquals("纯黑 · 自定义 #A78BCA", custom.appearanceLabel())
+        for (hex in listOf("fff", "#ffeecc", "abcdeg", "1234567")) {
+            assertFalse(backupOf(emptyList(), emptyList(), custom.copy(color = hex)).valid())
+        }
+    }
+
+    @Test fun diagnosticsSeparateReceiptAndPlaybackAcrossMidnight() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val record = RingRecord("午休", 57599990, 57600020, received = 57600010, playAt = 57600090)
+        val text = record.diagnostic(zone)
+        assertTrue(text.contains("1970-01-01 23:59:59.990"))
+        assertTrue(text.contains("1970-01-02 00:00:00.010"))
+        assertTrue(text.contains("收到偏差 20 ms"))
+        assertTrue(text.contains("收到至播放请求 80 ms"))
+        val legacy = com.google.gson.Gson().fromJson(
+            """{"name":"旧记录","actual":10,"planned":1}""", RingRecord::class.java)
+        assertTrue(legacy.diagnostic(zone).contains("结束 未记录"))
+    }
+
+    @Test fun savingDuringAnotherWriteKeepsLatestDefaultsAndSeparateDrafts() {
+        val queue = mutableListOf<() -> Unit>()
+        lateinit var settings: ConfigUpdates
+        val writes = mutableListOf<Config>()
+        settings = ConfigUpdates(Config(), { queue.add(it) }, { value ->
+            writes.add(value)
+            if (writes.size == 1) {
+                settings.change { it.copy(alarm = it.alarm.copy(minutes = 0, vibration = true)) }
+                settings.change { it.copy(timer = it.timer.copy(snoozeMinutes = 30)) }
+            }
+        }, { throw it })
+        val session = EditorSession()
+        session.newTimer(settings.current, true)
+        session.editor.reminder = Reminder(minutes = -2)
+        settings.change { it.copy(timer = Reminder("content://tones/7", true, 3, 1)) }
+        queue.removeAt(0)()
+        assertTrue(queue.isEmpty())
+        assertEquals(2, writes.size)
+        val config = decodeBackup(backupOf(emptyList(), emptyList(), writes.last()).encode()).preferences
+        assertEquals(-2, session.editor.reminder.minutes)
+        session.newTimer(config, false)
+        assertEquals(Reminder("content://tones/7", true, 3, 30), session.editor.reminder)
+        assertEquals(Reminder(minutes = 0, vibration = true), EditorDraft(config, true).reminder)
+        val template = countdown("茶", 60000, 0, 0).copy(minutes = 7)
+        assertEquals(Reminder(minutes = 7), EditorDraft(config, source = template).reminder)
+    }
+
+    @Test fun malformedJsonCannotReplaceSettings() {
+        val raw = backupOf(emptyList(), emptyList(), Config()).encode()
+        assertThrows(Exception::class.java) { decodeBackup(raw.replace("\"preferences\"", "preferences")) }
+    }
+
+    @Test fun migratedReminderBackupRequiresBothCompleteGroups() {
+        val old = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"content://alarm/8","quick":90000,"key":"volume","boot":-1,"theme":"system","color":"","dynamic":false,"timerPrivate":true,"alarmPrivate":false,"lastSeconds":60,"splash":false}}"""
+        val migrated = decodeBackup(old).preferences
+        val raw = backupOf(emptyList(), emptyList(), migrated).encode()
+        assertEquals(2, decodeBackup(raw).version)
+        assertEquals("content://alarm/8", EditorDraft(migrated, true).reminder.tone)
+        assertTrue(EditorDraft(migrated).reminder.privateOnly)
+        assertFalse(EditorDraft(migrated, true).reminder.privateOnly)
+        assertThrows(Exception::class.java) { decodeBackup(raw.replaceFirst("\"snoozeMinutes\":5", "\"snoozeMinutes\":31")) }
+        assertThrows(Exception::class.java) { decodeBackup(raw.replaceFirst("\"snoozeMinutes\":5,", "")) }
+        assertThrows(Exception::class.java) { decodeBackup(raw.replace("\"version\":2", "\"version\":3")) }
+    }
+
     @Test fun restoreReportsSuccessOnlyAfterPreferencesPersist() {
         val queue = mutableListOf<() -> Unit>()
+        var rejected = 0
         var completed = 0
         var fail = true
         val settings = ConfigUpdates(Config(), { queue.add(it) }, { check(!fail) }, {})
-        fun restore() = settings.change(onSaved = { completed++ }) { it.copy(theme = "black") }
+        fun restore() = settings.change(onFailure = { rejected++ }, onSaved = { completed++ }) { it.copy(theme = "black") }
         restore()
         assertEquals(0, completed)
         queue.removeAt(0)()
@@ -20,6 +94,7 @@ class ClockTest {
         assertEquals(1, completed)
         restore()
         assertEquals(2, completed)
+        assertEquals(1, rejected)
     }
 
     @Test fun quickPreferenceChangesMergeAndFailureRestoresLastSavedSelection() {
@@ -101,20 +176,22 @@ class ClockTest {
     @Test fun oldQuickIsNotLastStartAndDefaultsStayIndependent() {
         val old = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"","quick":90000,"key":"volume","boot":-1,"theme":"system","color":"","dynamic":false}}"""
         val defaults = decodeBackup(old).preferences
+        assertEquals(1, EditorDraft(defaults).reminder.minutes)
+        assertEquals(5, EditorDraft(defaults, alarm = true).reminder.minutes)
         assertTrue(defaults.splash)
         assertEquals(1800, defaults.lastSeconds)
-        val changed = defaults.copy(timerPrivate = true)
+        val changed = defaults.copy(timer = defaults.timer.copy(privateOnly = true))
         val restored = decodeBackup(backupOf(emptyList(), emptyList(), changed).encode()).preferences
-        assertTrue(restored.timerPrivate)
-        assertFalse(restored.alarmPrivate)
+        assertTrue(restored.timer.privateOnly)
+        assertFalse(restored.alarm.privateOnly)
     }
     @Test fun disablingSplashPreservesThemeAndReminders() {
         val raw = """{"version":1,"alarms":[],"templates":[],"preferences":{"tone":"","quick":90000,"key":"volume","boot":-1,"theme":"black","color":"","dynamic":false,"timerPrivate":true,"alarmPrivate":false,"lastSeconds":60,"splash":false}}"""
         val backup = decodeBackup(raw)
         assertFalse(decodeBackup(backup.encode()).preferences.splash)
         assertTrue(backup.preferences.dark(false))
-        assertTrue(backup.preferences.timerPrivate)
-        assertFalse(backup.preferences.alarmPrivate)
+        assertTrue(backup.preferences.timer.privateOnly)
+        assertFalse(backup.preferences.alarm.privateOnly)
     }
     @Test fun wheelsWrapWithoutCarrying() {
         assertEquals(59, wheelValue(-1, 60))
@@ -218,7 +295,7 @@ class ClockTest {
         val t = countdown("学习", 5000, 0, 0)
         val backup = backupOf(listOf(t, t.copy(hourMinute = 10)), listOf(t), Config())
         assertEquals(1, backup.alarms.size)
-        assertFalse(backup.copy(version = 2).valid())
+        assertFalse(backup.copy(version = 99).valid())
         assertTrue(backup.valid())
     }
     @Test fun blackThemeOverridesSystemLight() {

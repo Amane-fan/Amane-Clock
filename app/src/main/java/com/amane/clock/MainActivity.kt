@@ -47,8 +47,8 @@ class ClockModel(application: android.app.Application) : androidx.lifecycle.Andr
 
     fun draft() = with(editor) {
         countdown(name.ifBlank { "倒计时" }, seconds * 1000L, elapsedRealtime(), System.currentTimeMillis())
-            .copy(privateOnly = privateOnly, tone = selectedTone, minutes = minutes,
-                snoozeMinutes = snoozeMinutes, vibration = vibration)
+            .copy(privateOnly = reminder.privateOnly, tone = reminder.tone, minutes = reminder.minutes,
+                snoozeMinutes = reminder.snoozeMinutes, vibration = reminder.vibration)
     }
 }
 
@@ -61,11 +61,12 @@ class EditorDraft(config: Config, alarm: Boolean = false, source: Task? = null) 
         else -> config.lastSeconds
     })
     var days by mutableStateOf(source?.days.orEmpty())
-    var privateOnly by mutableStateOf(source?.privateOnly ?: if (alarm) config.alarmPrivate else config.timerPrivate)
-    var selectedTone by mutableStateOf(source?.tone ?: config.tone)
-    var minutes by mutableIntStateOf(source?.minutes ?: -1)
-    var snoozeMinutes by mutableIntStateOf(source?.snoozeMinutes ?: 5)
-    var vibration by mutableStateOf(source?.vibration ?: false)
+    private val defaults = if (alarm) config.alarm else config.timer
+    var reminder by mutableStateOf(source?.let {
+        Reminder(it.tone, it.privateOnly, if (it.minutes == -1) {
+            if (alarm) 5 else 1
+        } else it.minutes, it.snoozeMinutes, it.vibration)
+    } ?: defaults)
 }
 
 class EditorSession {
@@ -230,6 +231,7 @@ fun Home(model: ClockModel, behindSplash: Boolean) {
 
 @Composable
 private fun PageContent(model: ClockModel, page: Page, timers: List<Task>, data: PageData) {
+    if (page == Page.SETTINGS) return SettingsPage(model.engine)
     val focus = page == Page.TIMER && timers.isNotEmpty() && !model.isAddingTimer
     key(focus) {
         val content = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
@@ -239,7 +241,6 @@ private fun PageContent(model: ClockModel, page: Page, timers: List<Task>, data:
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (page == Page.TIMER || page == Page.ALARMS) Checks(model.engine, false)
             when (page) {
-                Page.SETTINGS -> SettingsPage(model.engine, data)
                 Page.ALARMS -> AlarmList(model, data)
                 Page.TEMPLATES -> Templates(model)
                 Page.TIMER -> Focus(model, timers)
