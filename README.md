@@ -2,13 +2,13 @@
   <img src="app/src/main/res/drawable-nodpi/amane.png" alt="天音时钟应用图标" width="144">
 </p>
 
-<h1 align="center">天音时钟 · Amane Clock 1.3.1</h1>
+<h1 align="center">天音时钟 · Amane Clock 1.4.0</h1>
 
 面向 Android 10 及以上的个人离线时钟。包名 `com.amane.clock`。当前提供调试签名 APK，真机验收尚未完成。重要午休请保留备用提醒。
 
 ## 安装与一键构建
 
-1. 在 [GitHub Releases](https://github.com/Amane-fan/Amane-Clock/releases/latest) 的 Assets 中下载 `.apk` 文件，或将本地归档包 `build/delivery/Amane-Clock-1.3.1-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
+1. 在 [GitHub Releases](https://github.com/Amane-fan/Amane-Clock/releases/latest) 的 Assets 中下载 `.apk` 文件，或将本地归档包 `build/delivery/Amane-Clock-1.4.0-debug.apk` 传到手机，打开文件并按系统提示安装。重新安装签名不同的包前先导出配置，卸载会删除本机数据。
 2. 从源码构建时，在 Windows 上准备 Python 3.10+ 和 JDK 17。脚本优先复用 `D:\develop\java17`，其他机器设置 JAVA_HOME。首次构建需要访问 Google Android SDK、Gradle、Google Maven 和 Maven Central，使用 Android SDK 前请确认接受其许可。
 3. 双击根目录 `build.cmd`，或在 PowerShell 执行 `.\build.cmd`。脚本下载 SDK 35、Build Tools 35.0.0、Platform Tools、Gradle 8.10.2，并执行单元测试及调试打包。构建会将 APK 按版本和构建类型复制到 `build/delivery/`，同版本同类型覆盖更新，正式交付每个新版本时，核对 APK 和附注标签后执行 `./Complete-Delivery.ps1 -Version <versionName>`，清理旧版本 APK 和 ZIP。完成后检查上面的 APK 和 `app/build/reports/tests/testDebugUnitTest/index.html`。
 4. 已具备依赖缓存时可执行 `.\build.cmd --offline clean testDebugUnitTest assembleDebug`。首次下载中断可重试。SDK 和 Gradle 位于 `.tools`，临时目录是 `tmp`。本机另有仅供构建的 `.tools/repo` 缓存。不要分发 `.tools/android/debug.keystore`、构建缓存及本机备份。
@@ -28,7 +28,7 @@ git push origin main refs/tags/v1.3.2
 
 仓库 Actions Secret `ANDROID_DEBUG_KEYSTORE_BASE64` 保存原调试密钥库的 Base64 内容。仅发布作业使用该密钥。请从 Releases 下载安装包，构建作业的临时产物使用临时签名。
 
-## 设置与提醒面板改版（开发中）
+## 1.4.0 设置与提醒面板改版
 
 在「设置 → 默认提醒设置」分别调整倒计时和闹钟的铃声、仅耳机响铃、同时振动、响铃时长和贪睡时长。更改只影响之后新建的任务。当前草稿、已保存的任务和模板保留自己的参数。在创建页临时选铃或切换仅耳机响铃，不会改写默认值。
 
